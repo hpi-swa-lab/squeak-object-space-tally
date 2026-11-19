@@ -9,12 +9,28 @@ Class {
 
 {
 	#category : #support,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 17:31'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearViewTest >> codeRowNames [
+	^ self codeRowNodes collect: [:each | each name]
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearViewTest >> codeRowNodes [
 	^ ((view instVarNamed: 'content') allMorphs
 		select: [:each | each isKindOf: SWALinearCodeMorph])
-		collect: [:each | each node name]
+		collect: [:each | each node]
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearViewTest >> headerNames [
+	^ ((view instVarNamed: 'rows') keys reject: [:each | each isKindOf: SWACodeMethodNode]) collect: [:each | each name]
 ]
 
 {
@@ -58,6 +74,17 @@ SWACodeLinearViewTest >> testDepthSShowsEverySource [
 
 {
 	#category : #tests,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearViewTest >> testFocusCollapsesTheOtherClassesInsteadOfHidingThem [
+	view zoomInto: (view keyIndex at: 'SWASplitter').
+	self assert: (self headerNames includes: 'SWASearchFieldMorph').
+	self assert: (self codeRowNames includes: 'resizeAction:').
+	self deny: (self codeRowNodes anySatisfy: [:each | each parent parent name = 'SWASearchFieldMorph']).
+]
+
+{
+	#category : #tests,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 17:31'
 }
 SWACodeLinearViewTest >> testSelectingInsideACollapsedNodeExpandsToIt [
@@ -72,6 +99,23 @@ SWACodeLinearViewTest >> testSelectingInsideACollapsedNodeExpandsToIt [
 
 {
 	#category : #tests,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
+}
+SWACodeLinearViewTest >> testTogglingKeepsTheToggledRowInPlace [
+	| splitter content before |
+	view extent: 600 @ 300; fullBounds; step.
+	view selectNodeForKey: 'SWAComboFieldMorph'.
+	splitter := view keyIndex at: 'SWASplitter'.
+	content := view instVarNamed: 'content'.
+	(view instVarNamed: 'scrollPane') vScrollBar setValue: ((view instVarNamed: 'rows') at: splitter) top - content top - 100.
+	before := self viewportTopOf: splitter.
+	self assert: 100 equals: before.
+	view toggle: splitter event: nil from: nil.
+	self assert: before equals: (self viewportTopOf: splitter).
+]
+
+{
+	#category : #tests,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 17:31'
 }
 SWACodeLinearViewTest >> testZoomIsAClassOrPackage [
@@ -79,4 +123,12 @@ SWACodeLinearViewTest >> testZoomIsAClassOrPackage [
 	self assert: #class -> 'SWASplitter' equals: view currentFocus.
 	view zoomOut.
 	self assert: view currentFocus ~= (#class -> 'SWASplitter').
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
+}
+SWACodeLinearViewTest >> viewportTopOf: aNode [
+	^ ((view instVarNamed: 'rows') at: aNode) top - (view instVarNamed: 'content') top - (view instVarNamed: 'scrollPane') scroller offset y
 ]
