@@ -27,7 +27,7 @@ SWACompositionData class >> associationsOf: aClass [
 
 {
 	#category : #analysis,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:16'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACompositionData class >> associationsOf: aClass resolver: aBlock [
 	"ivarName -> { targetClassName. multiplicity }. In an untyped language what the
@@ -38,7 +38,7 @@ SWACompositionData class >> associationsOf: aClass resolver: aBlock [
 	result := Dictionary new.
 	{aClass. aClass classSide} do: [:behavior |
 		behavior selectors do: [:selector |
-			(self parse: (behavior sourceCodeAt: selector) asString in: behavior) ifNotNil: [:methodNode |
+			(self parse: (SWAMethodInfoCache sourceOf: (behavior compiledMethodAt: selector)) in: behavior) ifNotNil: [:methodNode |
 				methodNode nodesDo: [:node |
 					self record: node into: result ivars: ivars resolver: aBlock]]]].
 	^ result

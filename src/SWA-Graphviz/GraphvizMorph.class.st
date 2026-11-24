@@ -33,7 +33,16 @@ Class {
 		'markers',
 		'markerAction',
 		'relaxesEdgeLabels',
-		'foreignSelectionRect'
+		'foreignSelectionRect',
+		'layoutSerial',
+		'layoutProcess',
+		'layoutStepsLeft',
+		'pendingRender',
+		'renderAction',
+		'needsRender'
+	],
+	#classVars : [
+		'LayoutSerial'
 	],
 	#category : #'SWA-Graphviz',
 	#'squeak_changestamp' : '<historical>'
@@ -318,6 +327,14 @@ GraphvizMorph class >> fromDot: aDotString [
 ]
 
 {
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph class >> nextLayoutSerial [
+	^ LayoutSerial := (LayoutSerial ifNil: [0]) + 1
+]
+
+{
 	#category : #menu,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:37'
 }
@@ -360,12 +377,41 @@ GraphvizMorph >> chooseEngine [
 ]
 
 {
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> deleteLayoutFiles [
+	| base |
+	base := self layoutBase.
+	#('.dot' '.gvpr' '.png' '.json') do: [:ext |
+		FileDirectory default deleteFileNamed: base, ext ifAbsent: []].
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/19/2026 11:36'
 }
 GraphvizMorph >> dotSource [
 	"The current DOT source string."
 	^ dotSource
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
+}
+GraphvizMorph >> drawLayoutBadgeOn: aCanvas [
+	"Placed from the clip rect, not the morph bounds: the graph is usually far larger
+	than its pane and scrolled away from its own top-left, so a badge at the origin
+	would be off screen."
+	| font label box topLeft |
+	font := TextStyle defaultFont.
+	label := self engine, ': laying out...'.
+	topLeft := aCanvas clipRect topLeft + (8 @ 8).
+	box := topLeft extent: (font widthOfString: label) + 16 @ (font height + 8).
+	aCanvas fillRectangle: box color: (Color gray: 0.15).
+	aCanvas frameRectangle: box color: (Color gray: 0.6).
+	aCanvas drawString: label at: topLeft + (8 @ 4) font: font color: Color white.
 ]
 
 {
@@ -391,7 +437,7 @@ GraphvizMorph >> drawMarkersOn: aCanvas [
 
 {
 	#category : #drawing,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:39'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
 }
 GraphvizMorph >> drawOn: aCanvas [
 	"Draw the layout image (super), then, if an element is selected, frame it with a
@@ -410,7 +456,9 @@ GraphvizMorph >> drawOn: aCanvas [
 		SWASelectionPainter
 			selectionFrameOn: aCanvas
 			rect: (r translateBy: self bounds origin)
-			color: self selectionColor]
+			color: self selectionColor].
+	(layoutProcess notNil or: [needsRender == true])
+		ifTrue: [self drawLayoutBadgeOn: aCanvas]
 ]
 
 {
@@ -515,6 +563,33 @@ GraphvizMorph >> fieldAt: aWorldPoint [
 ]
 
 {
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> finishLayoutWithStatus: status [
+	"A pipeline reports only its LAST stage, so a failing dot or gvpr leaves
+	neato exiting 0 on empty input -- hence the separate #fileExists: check."
+	| base eng form jsonText parser |
+	base := self layoutBase.
+	eng := self engine.
+	status = 0 ifFalse: [^ self error: eng, ' failed, exit status ', status printString].
+	(FileDirectory default fileExists: base, '.png')
+		ifFalse: [^ self error: eng, ' produced no image'].
+	form := PNGReadWriter formFromFileNamed: base, '.png'.
+	jsonText := (FileStream fileNamed: base, '.json') contentsOfEntireFile.
+	parser := GraphvizJsonParser parse: jsonText pixelExtent: form extent.
+	"Everything is assigned together, so the previous graph stays drawable and
+	clickable for the seconds the engine takes."
+	self image: form.
+	graphScale := parser scale.
+	graphSize := parser graphSize.
+	nodeRects := parser nodeRects.
+	fieldRects := parser fieldRects.
+	self deleteLayoutFiles.
+	renderAction ifNotNil: [renderAction value].
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:39'
 }
@@ -533,6 +608,51 @@ GraphvizMorph >> foreignSelectionRect: aRectangleOrNil [
 }
 GraphvizMorph >> handlesMouseDown: evt [
 	^ true
+]
+
+{
+	#category : #initialization,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> initialize [
+	super initialize.
+	pendingRender := false.
+]
+
+{
+	#category : #stepping,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:53'
+}
+GraphvizMorph >> intoWorld: aWorld [
+	"super restarts stepping for a layout that was already in flight, since
+	#wantsSteps is true while one is running; only a deferred one needs starting."
+	super intoWorld: aWorld.
+	needsRender == true ifTrue: [
+		needsRender := false.
+		self startRender].
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> layoutBase [
+	"One file set per morph: two graphs laying out at once would otherwise
+	overwrite each other's PNG."
+	layoutSerial ifNil: [layoutSerial := self class nextLayoutSerial].
+	^ FileDirectory default fullNameFor: 'graphvizmorph-', layoutSerial printString
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> layoutCommandForBase: base [
+	^ self
+		layoutCommandFrom: base, '.dot'
+		to: base, '.png'
+		and: base, '.json'
+		gvpr: base, '.gvpr'
 ]
 
 {
@@ -560,6 +680,18 @@ GraphvizMorph >> layoutCommandFrom: dotFile to: pngFile and: jsonFile gvpr: gvpr
 		layoutCommandFrom: dotFile
 		outputs: ' -Tpng -o ', pngFile, ' -Tjson -o ', jsonFile
 		gvpr: gvprFile
+]
+
+{
+	#category : #stepping,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
+}
+GraphvizMorph >> layoutFinished: status [
+	layoutProcess := nil.
+	self stopStepping.
+	pendingRender == true
+		ifTrue: [pendingRender := false. ^ self startRender].
+	self finishLayoutWithStatus: status.
 ]
 
 {
@@ -703,6 +835,14 @@ GraphvizMorph >> onNodeClick: aBlock [
 
 {
 	#category : #accessing,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> onRenderComplete: aBlock [
+	renderAction := aBlock.
+]
+
+{
+	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/18/2026 13:22'
 }
 GraphvizMorph >> panHandler: anObject [
@@ -725,6 +865,24 @@ GraphvizMorph >> parsePlain: plainText withForm: form [
 	graphScale := parser scale.
 	graphSize := parser graphSize.
 	nodeRects := parser nodeRects
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> prepareLayoutFiles [
+	"Clear the outputs first: a stale PNG would pass the #fileExists: check after a
+	failed layout. The .dot gets LF line endings, the engine rejects bare CRs."
+	| base |
+	self deleteLayoutFiles.
+	base := self layoutBase.
+	(FileStream forceNewFileNamed: base, '.dot')
+		nextPutAll: dotSource withUnixLineEndings; close.
+	self relaxesEdgeLabels ifTrue: [
+		(FileStream forceNewFileNamed: base, '.gvpr')
+			nextPutAll: self class edgeLabelRelaxationScript withUnixLineEndings; close].
+	^ base
 ]
 
 {
@@ -774,52 +932,33 @@ GraphvizMorph >> relaxesEdgeLabels: aBooleanOrNil [
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 13:58'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
 }
 GraphvizMorph >> render [
-	"Run the external layout engine (self engine, e.g. 'dot') to produce a PNG plus
-	a -Tjson layout. Load the PNG as our image and parse the JSON into node
-	rectangles AND per-field (record compartment) rectangles via GraphvizJsonParser.
-	JSON is used instead of -Tplain: it is properly structured (no whitespace-token
-	fragility) and carries record sub-field geometry, enabling sub-node clicks.
-	The .dot file is written with LF line endings since the engine rejects bare CRs.
-
-	Both outputs come from ONE invocation. The engine lays the graph out once either
-	way, and OSProcess blocks the whole image while it runs -- forking does not help --
-	so a second call would double a stall that is already seconds long on a large graph.
-	See #layoutCommandFrom:to:and:gvpr: for the edge-label variant, which stays one
-	invocation by piping -Tdot through gvpr into neato -n2."
-	| dir dotFile pngFile jsonFile gvprFile form jsonText eng parser status |
-	eng := self engine.
-	dir := FileDirectory default fullNameFor: 'graphvizmorph'.
-	dotFile := dir, '.dot'.
-	pngFile := dir, '.png'.
-	jsonFile := dir, '.json'.
-	gvprFile := dir, '.gvpr'.
-	(FileStream forceNewFileNamed: dotFile) nextPutAll: dotSource withUnixLineEndings; close.
-	self relaxesEdgeLabels ifTrue: [
-		(FileStream forceNewFileNamed: gvprFile)
-			nextPutAll: self class edgeLabelRelaxationScript withUnixLineEndings; close].
-	status := self runLayoutCommand: (self
-		layoutCommandFrom: dotFile to: pngFile and: jsonFile gvpr: gvprFile).
-	status = 0 ifFalse: [^ self error: eng, ' failed, exit status ', status printString].
-	"A pipeline reports only its LAST stage, so a failing dot or gvpr leaves
-	neato exiting 0 on empty input."
-	(FileDirectory default fileExists: pngFile)
-		ifFalse: [^ self error: eng, ' produced no image'].
-	form := PNGReadWriter formFromFileNamed: pngFile.
-	self image: form.
-	jsonText := (FileStream fileNamed: jsonFile) contentsOfEntireFile.
-	parser := GraphvizJsonParser parse: jsonText pixelExtent: form extent.
-	graphScale := parser scale.
-	graphSize := parser graphSize.
-	nodeRects := parser nodeRects.
-	fieldRects := parser fieldRects
+	"Defer when detached: nothing steps a morph outside the world, and SWAPane
+	builds a code view and renders it before morphing it into place (see
+	SWAPane>>switchToCodeView:)."
+	self world isNil ifTrue: [^ needsRender := true].
+	^ self startRender
 ]
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 13:57'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> renderNow [
+	"Lay out in the caller's process, which is parked until the engine exits.
+	Both outputs come from ONE invocation: the engine lays the graph out once
+	either way, so a second call would double a stall that is already seconds
+	long on a large graph."
+	| base |
+	base := self prepareLayoutFiles.
+	self finishLayoutWithStatus: (self runLayoutCommand: (self layoutCommandForBase: base)).
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:23'
 }
 GraphvizMorph >> runLayoutCommand: aCommandString [
 	"waitForCommand: polls without a bound, so an engine that never exits takes the
@@ -829,7 +968,8 @@ GraphvizMorph >> runLayoutCommand: aCommandString [
 	proc ifNil: [^ self error: 'cannot start ', self engine].
 	delay := Delay forMilliseconds: 50.
 	pollsLeft := 1200.
-	[proc runState == #complete] whileFalse: [
+	[OSProcess thisOSProcess updateActiveChildren.
+	proc runState == #complete] whileFalse: [
 		(pollsLeft := pollsLeft - 1) < 0
 			ifTrue: [^ self error: self engine, ' timed out'].
 		delay wait].
@@ -898,4 +1038,54 @@ GraphvizMorph >> showDotSource [
 	UIManager default
 		edit: (self dotSource ifNil: [''])
 		label: 'DOT source (', self engine, ')'
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> startRender [
+	"Hand the engine to #step so the UI process keeps drawing frames. A render
+	arriving mid-layout is remembered, not launched: the file names are per morph,
+	not per run, and only the newest DOT is worth laying out anyway."
+	| base |
+	layoutProcess ifNotNil: [^ pendingRender := true].
+	base := self prepareLayoutFiles.
+	layoutProcess := OSProcess command: (self shellCommand: (self layoutCommandForBase: base)).
+	layoutProcess ifNil: [^ self error: 'cannot start ', self engine].
+	layoutStepsLeft := 1200.
+	self startStepping.
+]
+
+{
+	#category : #stepping,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:23'
+}
+GraphvizMorph >> step [
+	"A Windows child's runState is only refreshed by #updateActiveChildren, and the
+	child watcher process is not reliably doing it: poll rather than wait forever."
+	layoutProcess ifNil: [^ self stopStepping].
+	OSProcess thisOSProcess updateActiveChildren.
+	layoutProcess runState == #complete
+		ifTrue: [^ self layoutFinished: layoutProcess exitStatus].
+	(layoutStepsLeft := layoutStepsLeft - 1) < 0
+		ifTrue: [self layoutFinished: #timedOut].
+]
+
+{
+	#category : #stepping,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> stepTime [
+	^ 50
+]
+
+{
+	#category : #stepping,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+}
+GraphvizMorph >> wantsSteps [
+	"GraphvizPane>>graph:keepView: deletes and re-adds the morph, and #intoWorld:
+	restarts stepping only for a morph that says it wants it."
+	^ layoutProcess notNil
 ]

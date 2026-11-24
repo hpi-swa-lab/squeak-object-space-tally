@@ -49,6 +49,24 @@ SWACodeCommentNode >> crossRefKey [
 ]
 
 {
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:23'
+}
+SWACodeCommentNode >> hasCachedChangeCount [
+	"Constant, see #computeChangeCount."
+	^ true
+]
+
+{
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:23'
+}
+SWACodeCommentNode >> hasCachedTimeStamp [
+	"The comment stamp lives in the class organization, in memory: always cheap."
+	^ true
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 16:49'
 }

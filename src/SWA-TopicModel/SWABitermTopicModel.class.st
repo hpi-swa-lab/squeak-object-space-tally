@@ -346,7 +346,7 @@ SWABitermTopicModel class >> labelTopicsInBackground: aFilePath endpoint: anEndp
 
 {
 	#category : #'instance creation',
-	#'squeak_changestamp' : 'MCPServer 7/7/2026 11:40'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWABitermTopicModel class >> onAllMethods [
 	"Model over EVERY compiled method in the image, keyed by 'ClassName>>selector'
@@ -354,7 +354,7 @@ SWABitermTopicModel class >> onAllMethods [
 	corpus -- run forked behind a Stop panel and persist the JSON."
 	| model |
 	model := self new.
-	Smalltalk allClassesAndTraits do: [:cls |
+	SWAMethodInfoCache batchDuring: [Smalltalk allClassesAndTraits do: [:cls |
 		#(instance class) do: [:side |
 			| behavior prefix |
 			behavior := side = #instance ifTrue: [cls] ifFalse: [cls class].
@@ -363,9 +363,9 @@ SWABitermTopicModel class >> onAllMethods [
 				ifFalse: [cls name asString, ' class'].
 			behavior selectorsAndMethodsDo: [:sel :cm |
 				| src |
-				src := [behavior sourceCodeAt: sel] on: Error do: [:e | nil].
+				src := SWAMethodInfoCache sourceOf: cm.
 				(src notNil and: [src notEmpty])
-					ifTrue: [model addMethodKey: prefix, '>>', sel source: src asString]]]].
+					ifTrue: [model addMethodKey: prefix, '>>', sel source: src asString]]]]].
 	^ model
 ]
 

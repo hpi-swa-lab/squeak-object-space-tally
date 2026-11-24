@@ -831,34 +831,32 @@ SWACodeNode >> openClassTreemap [
 ]
 
 {
-	#category : #graphviz,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:37'
+	#category : #graph,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:25'
 }
 SWACodeNode >> openGraph: aTupleOrBlock engine: engineString label: aLabel [
 	"Open a GraphvizPane on a { dotString. ids. truncated } tuple. The first arg
 	may be the tuple itself or a 0-arg block that produces it (preferred, so the
 	potentially slow DOT generation runs inside the progress region). Node clicks
-	-> #browse on the matching SWACodeNode. The DOT-build and the external layout
-	run are wrapped in a progress bar whose label reflects the current phase."
+	-> #browse on the matching SWACodeNode. Only the DOT build is covered by the
+	progress bar: a GraphvizMorph lays out in the background only once it is on
+	screen, so the engine is started after the window is up."
 	| tuple dot ids gm pane win byDotId |
 	gm := GraphvizMorph new.
 	gm engine: engineString.
 	pane := nil.
 	('Code map: ', self name)
-		displayProgressFrom: 0 to: 3 during: [:bar |
+		displayProgressFrom: 0 to: 2 during: [:bar |
 			bar value: 'Generating DOT...'.
 			tuple := aTupleOrBlock isBlock
 				ifTrue: [aTupleOrBlock value]
 				ifFalse: [aTupleOrBlock].
 			bar value: 1.
+			bar value: 'Building window...'.
 			dot := tuple first.
 			ids := tuple second.
 			byDotId := Dictionary new.
 			ids keysAndValuesDo: [:node :dotId | byDotId at: dotId put: node].
-			bar value: 'Running ', engineString, ' layout (', byDotId size printString, ' nodes)...'.
-			gm setDot: dot.
-			bar value: 2.
-			bar value: 'Building window...'.
 			pane := GraphvizPane new graph: gm.
 			pane onNodeClick: [:dotId | | node |
 				node := byDotId at: dotId ifAbsent: [nil].
@@ -866,9 +864,13 @@ SWACodeNode >> openGraph: aTupleOrBlock engine: engineString label: aLabel [
 					Transcript showln: 'Browse: ', node name.
 					WorldState addDeferredUIMessage: [node browse]]].
 			pane extent: 820 @ 600.
-			bar value: 3].
+			bar value: 2].
 	win := pane openInWindowLabeled: aLabel.
 	win center: World center.
+	"The layout only changes the image extent, so the scroll ranges are all that
+	need recomputing when it lands."
+	gm onRenderComplete: [pane setScrollDeltas].
+	gm setDot: dot.
 	^ win
 ]
 
@@ -883,7 +885,7 @@ SWACodeNode >> openTreemap [
 
 {
 	#category : #jump,
-	#'squeak_changestamp' : 'MCPServer 7/14/2026 11:01'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeNode >> openTreemapLeafKind: aLeafKindOrNil [
 	"Open a squarified treemap of this code subtree (tiles sized by LOC). The full
@@ -901,9 +903,10 @@ SWACodeNode >> openTreemapLeafKind: aLeafKindOrNil [
 			| done |
 			bar value: 'Building nodes + counting LOC...'.
 			done := 0.
-			self prewarmDo: [:n |
-				done := done + 1.
-				(done \\ 64 = 0) ifTrue: [bar value: done]].
+			SWAMethodInfoCache batchDuring: [
+				self prewarmDo: [:n |
+					done := done + 1.
+					(done \\ 64 = 0) ifTrue: [bar value: done]]].
 			bar value: 'Laying out treemap...'.
 			treemap layoutProgress: [:n |
 				done := done + 1.

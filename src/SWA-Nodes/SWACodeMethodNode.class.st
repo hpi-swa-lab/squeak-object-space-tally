@@ -196,25 +196,12 @@ SWACodeMethodNode >> commentLines [
 
 {
 	#category : #'as yet unclassified',
-	#'squeak_changestamp' : 'MCPServer 6/23/2026 12:37'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeMethodNode >> computeChangeCount [
-	"Scan the .changes/.sources version history for this method and count versions.
-	Slow; call once and cache via #changeCount."
-	| cls sel meta vb |
-	cls := subject actualClass.
-	cls ifNil: [^ 0].
-	meta := cls isMeta.
-	cls := cls theNonMetaClass.
-	sel := subject selector.
-	vb := VersionsBrowser new.
-	^ [vb
-		scanVersionsOf: (subject actualClass >> sel)
-		class: cls
-		meta: meta
-		category: subject category
-		selector: sel.
-	   vb changeList size]
+	"Number of logged versions of this method in the .changes/.sources history. The
+	scan is slow the first time; SWAMethodInfoCache keeps it image-wide."
+	^ [SWAMethodInfoCache versionCountOf: subject compiledMethod]
 		on: Error do: [:e | 0]
 ]
 
@@ -261,6 +248,32 @@ SWACodeMethodNode >> docBytes [
 	"Source-text bytes that are method-comment documentation (the double-quoted
 	regions, delimiters included)."
 	^ self byteAnalysis first
+]
+
+{
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
+}
+SWACodeMethodNode >> hasCachedChangeCount [
+	"Is the version history already scanned, here or in SWAMethodInfoCache? See
+	#changeCount -- the scan is slow."
+	cachedChangeCount ifNotNil: [^ true].
+	^ subject compiledMethod
+		ifNil: [false]
+		ifNotNil: [:m | SWAMethodInfoCache hasVersionsOf: m]
+]
+
+{
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
+}
+SWACodeMethodNode >> hasCachedTimeStamp [
+	"Is the method timeStamp already known, here or in SWAMethodInfoCache? Lets cheap
+	summaries report author info without forcing a disk read per method."
+	cachedTimeStamp ifNotNil: [^ true].
+	^ subject compiledMethod
+		ifNil: [false]
+		ifNotNil: [:m | SWAMethodInfoCache hasTimeStampOf: m]
 ]
 
 {
@@ -370,14 +383,14 @@ SWACodeMethodNode >> pattern [
 
 {
 	#category : #metrics,
-	#'squeak_changestamp' : 'MCPServer 6/23/2026 11:44'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeMethodNode >> source [
-	"The method source string, fetched once from the .changes/.sources file via the
-	MethodReference and then held in the image. Source does not live in the image
-	otherwise, so caching it here avoids a disk read on every loc/relayout/Show."
+	"The method source string, fetched once through SWAMethodInfoCache (which reads the
+	.changes/.sources file at most once per CompiledMethod, image-wide) and also held
+	here, so a node keeps its text even if the method is later removed."
 	^ cachedSource ifNil: [
-		cachedSource := [subject source asString] on: Error do: [:e | '']]
+		cachedSource := SWAMethodInfoCache sourceOf: subject compiledMethod]
 ]
 
 {
@@ -410,14 +423,14 @@ SWACodeMethodNode >> styleClassOrNil [
 
 {
 	#category : #metrics,
-	#'squeak_changestamp' : 'MCPServer 6/23/2026 11:44'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeMethodNode >> timeStamp [
-	"Raw method timeStamp string ('<initials> <date> <time>'), fetched once from the
-	MethodReference and cached. Feeds lastAuthor and lastChanged. Empty string means
+	"Raw method timeStamp string ('<initials> <date> <time>'), via SWAMethodInfoCache
+	and then held here. Feeds lastAuthor and lastChanged. Empty string means
 	'looked up, nothing there' so we don't retry the disk read."
 	^ cachedTimeStamp ifNil: [
-		cachedTimeStamp := ([subject timeStamp] on: Error do: [:e | nil]) ifNil: ['']]
+		cachedTimeStamp := SWAMethodInfoCache timeStampOf: subject compiledMethod]
 ]
 
 {

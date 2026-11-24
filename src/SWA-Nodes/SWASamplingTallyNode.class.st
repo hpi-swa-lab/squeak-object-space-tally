@@ -419,7 +419,7 @@ SWASamplingTallyNode >> selfSize [
 
 {
 	#category : #browsing,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 16:00'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWASamplingTallyNode >> sourceString [
 	"The source code of this frame's method, or -- for native/VM or missing frames
@@ -430,7 +430,7 @@ SWASamplingTallyNode >> sourceString [
 	ref ifNil: [^ '"', self name, ' is a native / VM frame -- no Smalltalk source."'].
 	m := self compiledMethod.
 	m ifNil: [^ '"', ref first name, ' >> ', ref second, ' is not present in this image."'].
-	^ m getSource asString
+	^ SWAMethodInfoCache sourceOf: m
 ]
 
 {
