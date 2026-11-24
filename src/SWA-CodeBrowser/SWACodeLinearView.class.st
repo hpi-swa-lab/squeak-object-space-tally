@@ -129,6 +129,14 @@ SWACodeLinearView >> codeViewKey [
 ]
 
 {
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
+}
+SWACodeLinearView >> contentTopOf: aRow [
+	^ aRow top - content top
+]
+
+{
 	#category : #zooming,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
 }
@@ -174,12 +182,12 @@ SWACodeLinearView >> emphasisFor: aNode [
 
 {
 	#category : #expanding,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> expandTo: aNode [
 	| node |
 	node := aNode parent.
-	[node notNil and: [node ~~ currentNode]] whileTrue: [
+	[node notNil] whileTrue: [
 		expansion at: node pathString put: true.
 		node := node parent].
 ]
@@ -195,15 +203,26 @@ SWACodeLinearView >> fitContent [
 ]
 
 {
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearView >> focusChanged [
+	expansion := Dictionary new.
+	self rebuild.
+	(rows at: currentNode ifAbsent: [nil]) ifNotNil: [:row |
+		scrollPane vScrollBar setValue: row top - content top].
+]
+
+{
 	#category : #zooming,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> focusOn: aFocus [
 	| node |
 	node := (aFocus ifNotNil: [self nodeForFocus: aFocus]) ifNil: [rootNode].
 	node == currentNode ifTrue: [^ self].
 	currentNode := node.
-	self rebuild.
+	self focusChanged.
 ]
 
 {
@@ -228,12 +247,12 @@ SWACodeLinearView >> header: aNode event: anEvent from: aMorph [
 
 {
 	#category : #selection,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> headerMenuFor: aNode [
 	| menu |
 	menu := MenuMorph new defaultTarget: self.
-	menu add: 'zoom into' target: self selector: #zoomInto: argument: aNode.
+	menu add: 'focus on it' target: self selector: #zoomInto: argument: aNode.
 	menu add: 'browse' target: aNode selector: #browse.
 	self showsGitRange ifTrue: [
 		menu
@@ -268,28 +287,55 @@ SWACodeLinearView >> initialize [
 ]
 
 {
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearView >> isAboveFocus: aNode [
+	| node |
+	node := currentNode ifNil: [^ false].
+	[node := node parent. node notNil] whileTrue: [node == aNode ifTrue: [^ true]].
+	^ false
+]
+
+{
 	#category : #expanding,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> isExpanded: aNode [
-	aNode == currentNode ifTrue: [^ true].
+	"A list cannot zoom like a map: outside the focus everything stays, collapsed."
 	^ expansion at: aNode pathString ifAbsent: [
-		(self depthIndexOf: aNode) < (self depthIndexOf: leafKind)]
+		aNode == currentNode
+			or: [(self isAboveFocus: aNode)
+			or: [(self isWithinFocus: aNode) and: [(self depthIndexOf: aNode) < (self depthIndexOf: leafKind)]]]]
 ]
 
 {
 	#category : #selection,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 17:30'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> isReachable: aNode [
-	"Whether aNode can get a row: it hangs below the zoom through children that are shown."
+	"Whether aNode can get a row: it hangs below the root through children that are shown."
 	| node |
 	node := aNode.
-	[node == currentNode] whileFalse: [
+	[node == rootNode] whileFalse: [
 		(node isNil or: [node parent isNil]) ifTrue: [^ false].
 		((self visibleChildrenOf: node parent) includes: node) ifFalse: [^ false].
 		node := node parent].
 	^ true
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
+}
+SWACodeLinearView >> isWithinFocus: aNode [
+	| focus node |
+	focus := currentNode ifNil: [rootNode].
+	node := aNode.
+	[node notNil] whileTrue: [
+		node == focus ifTrue: [^ true].
+		node := node parent].
+	^ false
 ]
 
 {
@@ -338,6 +384,16 @@ SWACodeLinearView >> leafKind: aKind [
 }
 SWACodeLinearView >> leafKindOrder [
 	^ #(#package #class #category #method #source)
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
+}
+SWACodeLinearView >> markSelectionRow [
+	selectedRow ifNotNil: [:row | row color: Color transparent].
+	selectedRow := selectedNode ifNotNil: [:node | rows at: node ifAbsent: [nil]].
+	selectedRow ifNotNil: [:row | row color: (Color h: 210 s: 0.2 v: 1.0)].
 ]
 
 {
@@ -390,9 +446,18 @@ SWACodeLinearView >> rangeViewChanged [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:45'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
 }
 SWACodeLinearView >> rebuild [
+	self rebuildRows.
+	self showSelectionRow.
+]
+
+{
+	#category : #private,
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
+}
+SWACodeLinearView >> rebuildRows [
 	"Rows go into a detached morph: added one by one to the scroller, each would lay out
 	everything before it again."
 	| offset |
@@ -400,11 +465,10 @@ SWACodeLinearView >> rebuild [
 	content := self newContent.
 	rows := IdentityDictionary new.
 	selectedRow := nil.
-	currentNode ifNotNil: [self addRowsFor: currentNode depth: 0].
+	rootNode ifNotNil: [self addRowsFor: rootNode depth: 0].
 	scrollPane scroller removeAllMorphs; addMorph: content.
 	self fitContent.
 	scrollPane scroller offset: offset.
-	self showSelectionRow.
 ]
 
 {
@@ -621,12 +685,19 @@ SWACodeLinearView >> takeOverRootFrom: aView [
 
 {
 	#category : #expanding,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:15'
 }
 SWACodeLinearView >> toggle: aNode event: anEvent from: aMorph [
+	"The clicked row stays where it is on screen; jumping to the selection would lose the place."
+	| top |
 	(self canExpand: aNode) ifFalse: [^ self].
 	expansion at: aNode pathString put: (self isExpanded: aNode) not.
-	self rebuild.
+	top := (rows at: aNode ifAbsent: [nil]) ifNotNil: [:row | (self contentTopOf: row) - scrollPane scroller offset y].
+	self rebuildRows.
+	self markSelectionRow.
+	top ifNil: [^ self].
+	(rows at: aNode ifAbsent: [nil]) ifNotNil: [:row |
+		scrollPane vScrollBar setValue: (self contentTopOf: row) - top].
 ]
 
 {
@@ -678,7 +749,7 @@ SWACodeLinearView >> wantsSteps [
 
 {
 	#category : #zooming,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> zoomInto: aNode [
 	"Zoom positions are packages and classes, the ones every code view understands."
@@ -688,13 +759,13 @@ SWACodeLinearView >> zoomInto: aNode [
 		whileTrue: [node := node parent].
 	node ifNil: [^ self].
 	currentNode := node.
-	self rebuild.
+	self focusChanged.
 	self refreshChrome.
 ]
 
 {
 	#category : #zooming,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 11/19/2026 11:11'
 }
 SWACodeLinearView >> zoomOut [
 	| node |
@@ -702,5 +773,5 @@ SWACodeLinearView >> zoomOut [
 	[node notNil and: [node ~~ rootNode and: [(self isPackageNode: node) not]]]
 		whileTrue: [node := node parent].
 	currentNode := node ifNil: [rootNode].
-	self rebuild.
+	self focusChanged.
 ]
