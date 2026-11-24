@@ -1426,7 +1426,7 @@ SWASpaceTallyNode >> setTruncated: aBoolean [
 
 {
 	#category : #'as yet unclassified',
-	#'squeak_changestamp' : 'MCPServer 8/14/2026 13:01'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWASpaceTallyNode >> sourceString [
 	"Source text for the SWAPane Show pane. When this node holds a CompiledMethod
@@ -1434,7 +1434,7 @@ SWASpaceTallyNode >> sourceString [
 	source; otherwise there is nothing code-like to show."
 
 	(obj isKindOf: CompiledMethod)
-		ifTrue: [^ obj getSource asString].
+		ifTrue: [^ SWAMethodInfoCache sourceOf: obj].
 	^ ''
 ]
 

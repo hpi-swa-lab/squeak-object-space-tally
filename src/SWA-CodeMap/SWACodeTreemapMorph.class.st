@@ -1627,7 +1627,7 @@ SWACodeTreemapMorph >> metaInfoStringForNode: aNode [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:01'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	"Meta line summarising a focused subtree: the primary metric (LOC normally, or
@@ -1635,16 +1635,34 @@ SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	LOC is not the point in a coverage view), node count, distinct authors, and
 	version churn. The coverage totals are summed from the treemap's own overlay
 	values, so they work for both the coverage-weighted openers and the Load/Cover
-	buttons (which overlay onto an LOC-built tree)."
-	| authors nodeCount covered totalWeight metric |
+	buttons (which overlay onto an LOC-built tree).
+	Authors and versions need a sources/changes-file read per method (timeStamp, and a
+	full version-history scan), which on a large package costs tens of seconds -- far
+	more than building and laying out the map. This line is built when the map opens
+	and on every refresh, so it only reports what is ALREADY cached and shows '?'
+	until then. The Author / Versions colour modes (or selecting a node) fill the
+	caches. Only method leaves are visited for authors: a container's #lastAuthor is
+	one of its leaves' authors anyway, and asking it re-walks its whole subtree."
+	| authors nodeCount covered totalWeight metric methods versions stampsKnown versionsKnown |
 	aNode ifNil: [^ ''].
 	authors := Set new.
 	nodeCount := 0.
 	covered := 0.
 	totalWeight := 0.
+	methods := 0.
+	versions := 0.
+	stampsKnown := true.
+	versionsKnown := true.
 	aNode withAllChildrenDo: [:n |
 		nodeCount := nodeCount + 1.
-		n lastAuthor ifNotNil: [:a | authors add: a].
+		(n isKindOf: SWACodeMethodNode) ifTrue: [
+			methods := methods + n methodCount.
+			n hasCachedTimeStamp
+				ifTrue: [n lastAuthor ifNotNil: [:a | authors add: a]]
+				ifFalse: [stampsKnown := false].
+			n hasCachedChangeCount
+				ifTrue: [versions := versions + n changeCount]
+				ifFalse: [versionsKnown := false]].
 		(coverageKind notNil and: [n kind == #method]) ifTrue: [
 			(self coverageValueForNode: n) ifNotNil: [:v |
 				v > 0 ifTrue: [covered := covered + 1. totalWeight := totalWeight + v]]]].
@@ -1655,9 +1673,12 @@ SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	^ aNode kind asString, ' ', aNode name,
 		metric,
 		'   ', nodeCount printString, ' nodes',
-		'   ', authors size printString, ' authors',
-		'   ', aNode changeCount printString, ' versions',
-		' (', (aNode avgChangeCount asFloat printShowingDecimalPlaces: 1), '/method)'
+		'   ', (stampsKnown ifTrue: [authors size printString] ifFalse: ['?']), ' authors',
+		'   ', (versionsKnown
+			ifTrue: [versions printString, ' versions',
+				' (', ((methods = 0 ifTrue: [0] ifFalse: [versions / methods]) asFloat
+					printShowingDecimalPlaces: 1), '/method)']
+			ifFalse: ['? versions'])
 ]
 
 {

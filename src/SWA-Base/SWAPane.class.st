@@ -5042,7 +5042,7 @@ SWAPane >> provenanceList [
 
 {
 	#category : #'code map - working set',
-	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:22'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWAPane >> rebuildCodeMap [
 	"Re-tile this code map after its root's package set changed. Node building + layout
@@ -5057,9 +5057,10 @@ SWAPane >> rebuildCodeMap [
 	('Code map: ', root name) displayProgressFrom: 0 to: total during: [:bar |
 		bar value: 'Building nodes + counting LOC...'.
 		done := 0.
-		root prewarmDo: [:n |
-			done := done + 1.
-			(done \\ 64 = 0) ifTrue: [bar value: done]].
+		SWAMethodInfoCache batchDuring: [
+			root prewarmDo: [:n |
+				done := done + 1.
+				(done \\ 64 = 0) ifTrue: [bar value: done]]].
 		tm setRoot: root.
 		bar value: 'Laying out treemap...'.
 		tm layoutProgress: [:n |

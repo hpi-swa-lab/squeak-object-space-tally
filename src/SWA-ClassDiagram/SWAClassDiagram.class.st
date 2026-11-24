@@ -635,6 +635,26 @@ SWAClassDiagram >> graphRectForNode: aNode [
 ]
 
 {
+	#category : #graph,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:24'
+}
+SWAClassDiagram >> graphRendered: keepView [
+	"Runs when the engine finishes, which is a later frame whenever the graph morph
+	is already on screen: the pane sizes itself to the layout and #updateSelectionHighlight
+	reads nodeRects, so neither can run before the layout exists."
+	graphPane graph: graphMorph keepView: keepView.
+	graphPane onNodeClick: [:dotId | self graphNodeClicked: dotId].
+	graphPane onFieldClick: [:assoc | self graphFieldClicked: assoc].
+	graphPane onMenuRequest: [:evt | self graphMenuRequest: evt].
+	graphPane onMarkerClick: [:node | self graphMarkerClicked: node].
+	self updateReviewMarkers.
+	self updateSelectionHighlight.
+	self refreshChrome.
+	"Granularity decides which keys are data, so a peer colouring by me is now stale."
+	self notifyCrossReferenceDependents.
+]
+
+{
 	#category : #initialization,
 	#'squeak_changestamp' : 'MCPServer 7/14/2026 10:59'
 }
@@ -867,7 +887,7 @@ SWAClassDiagram >> rebuildGraph [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:06'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:24'
 }
 SWAClassDiagram >> rebuildGraphKeepView: keepView [
 	"(Re)generate the DOT for the class diagram and hand it to the embedded
@@ -926,17 +946,8 @@ SWAClassDiagram >> rebuildGraphKeepView: keepView [
 			fields doWithIndex: [:fnode :i |
 				(i > 1 and: [fnode ~~ node])
 					ifTrue: [rectKeyByNode at: fnode put: (dotId -> (i - 1))]]]].
+	graphMorph onRenderComplete: [self graphRendered: keepView].
 	graphMorph setDot: tuple first.
-	graphPane graph: graphMorph keepView: keepView.
-	graphPane onNodeClick: [:dotId | self graphNodeClicked: dotId].
-	graphPane onFieldClick: [:assoc | self graphFieldClicked: assoc].
-	graphPane onMenuRequest: [:evt | self graphMenuRequest: evt].
-	graphPane onMarkerClick: [:node | self graphMarkerClicked: node].
-	self updateReviewMarkers.
-	self updateSelectionHighlight.
-	self refreshChrome.
-	"Granularity decides which keys are data, so a peer colouring by me is now stale."
-	self notifyCrossReferenceDependents.
 ]
 
 {
