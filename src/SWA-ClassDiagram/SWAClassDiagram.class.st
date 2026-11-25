@@ -655,6 +655,16 @@ SWAClassDiagram >> graphRendered: keepView [
 ]
 
 {
+	#category : #accessing,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
+}
+SWAClassDiagram >> hasColorModeOptions [
+	"Kind and LOC are always offered, so the Color button can be shown without running
+	the composition analysis behind #colorModeOptions; that waits until the menu opens."
+	^ true
+]
+
+{
 	#category : #initialization,
 	#'squeak_changestamp' : 'MCPServer 7/14/2026 10:59'
 }

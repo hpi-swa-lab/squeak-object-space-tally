@@ -164,18 +164,21 @@ SWACompositionData class >> isValueType: aClass [
 
 {
 	#category : #analysis,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:16'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 SWACompositionData class >> parse: aString in: aBehavior [
 	"Code from git may name ivars and classes the image no longer has. Resuming the
-	notification with false leaves them unbound instead of declaring them in Undeclared."
+	notification with false leaves them unbound instead of declaring them in Undeclared.
+	Shadowed-variable warnings are swallowed: unhandled they go to the Transcript, and
+	every Transcript line redraws the world (~80 ms per warning)."
 	| context |
 	context := (aBehavior respondsTo: #liveClass)
 		ifTrue: [aBehavior liveClass ifNil: [aBehavior isMeta ifTrue: [Object class] ifFalse: [Object]]]
 		ifFalse: [aBehavior].
-	^ [[Parser new parse: aString class: context]
+	^ [[[Parser new parse: aString class: context]
 		on: UndeclaredVariableNotification do: [:notification | notification resume: false]]
-			on: Error do: [:e | nil]
+			on: ShadowedVariableNotification do: [:notification | notification resume]]
+				on: Error do: [:e | nil]
 ]
 
 {
