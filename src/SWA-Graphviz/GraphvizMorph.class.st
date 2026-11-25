@@ -39,7 +39,9 @@ Class {
 		'layoutStepsLeft',
 		'pendingRender',
 		'renderAction',
-		'needsRender'
+		'needsRender',
+		'decodeSerial',
+		'decoding'
 	],
 	#classVars : [
 		'LayoutSerial'
@@ -378,6 +380,19 @@ GraphvizMorph >> chooseEngine [
 
 {
 	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
+}
+GraphvizMorph >> decodeLayoutPng: pngBytes json: jsonText [
+	"{ form. parser } from the engine's output. Touches no morph state, so it may run
+	outside the UI process. Reads the PNG directly rather than through
+	ImageReadWriter class>>formFromStream:, which switches the cursor."
+	| form |
+	form := (PNGReadWriter new on: pngBytes readStream) nextImage.
+	^ { form. GraphvizJsonParser parse: jsonText pixelExtent: form extent }
+]
+
+{
+	#category : #rendering,
 	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
 }
 GraphvizMorph >> deleteLayoutFiles [
@@ -398,7 +413,7 @@ GraphvizMorph >> dotSource [
 
 {
 	#category : #drawing,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 GraphvizMorph >> drawLayoutBadgeOn: aCanvas [
 	"Placed from the clip rect, not the morph bounds: the graph is usually far larger
@@ -406,7 +421,9 @@ GraphvizMorph >> drawLayoutBadgeOn: aCanvas [
 	would be off screen."
 	| font label box topLeft |
 	font := TextStyle defaultFont.
-	label := self engine, ': laying out...'.
+	label := decoding == true
+		ifTrue: ['reading layout...']
+		ifFalse: [self engine, ': laying out...'].
 	topLeft := aCanvas clipRect topLeft + (8 @ 8).
 	box := topLeft extent: (font widthOfString: label) + 16 @ (font height + 8).
 	aCanvas fillRectangle: box color: (Color gray: 0.15).
@@ -437,7 +454,7 @@ GraphvizMorph >> drawMarkersOn: aCanvas [
 
 {
 	#category : #drawing,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:52'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 GraphvizMorph >> drawOn: aCanvas [
 	"Draw the layout image (super), then, if an element is selected, frame it with a
@@ -457,7 +474,7 @@ GraphvizMorph >> drawOn: aCanvas [
 			selectionFrameOn: aCanvas
 			rect: (r translateBy: self bounds origin)
 			color: self selectionColor].
-	(layoutProcess notNil or: [needsRender == true])
+	(layoutProcess notNil or: [needsRender == true or: [decoding == true]])
 		ifTrue: [self drawLayoutBadgeOn: aCanvas]
 ]
 
@@ -564,29 +581,53 @@ GraphvizMorph >> fieldAt: aWorldPoint [
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 GraphvizMorph >> finishLayoutWithStatus: status [
+	"The engine is done: read its output and install the new graph, decoding the PNG
+	in the background (see #finishLayoutWithStatus:inBackground:)."
+	^ self finishLayoutWithStatus: status inBackground: true
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
+}
+GraphvizMorph >> finishLayoutWithStatus: status inBackground: aBoolean [
 	"A pipeline reports only its LAST stage, so a failing dot or gvpr leaves
-	neato exiting 0 on empty input -- hence the separate #fileExists: check."
-	| base eng form jsonText parser |
+	neato exiting 0 on empty input -- hence the separate #fileExists: check.
+	Only the files are read here, so the next layout may reuse the file names at
+	once. Decoding the PNG is pure Smalltalk and takes seconds on a wide diagram
+	(~1.2 s for 19036x762 pixels), so with aBoolean it runs in a background process
+	and the result is installed from the UI process. A newer layout finishing
+	first wins: an older decode that completes later is dropped (decodeSerial)."
+	| base eng pngBytes jsonText serial |
 	base := self layoutBase.
 	eng := self engine.
 	status = 0 ifFalse: [^ self error: eng, ' failed, exit status ', status printString].
 	(FileDirectory default fileExists: base, '.png')
 		ifFalse: [^ self error: eng, ' produced no image'].
-	form := PNGReadWriter formFromFileNamed: base, '.png'.
-	jsonText := (FileStream fileNamed: base, '.json') contentsOfEntireFile.
-	parser := GraphvizJsonParser parse: jsonText pixelExtent: form extent.
-	"Everything is assigned together, so the previous graph stays drawable and
-	clickable for the seconds the engine takes."
-	self image: form.
-	graphScale := parser scale.
-	graphSize := parser graphSize.
-	nodeRects := parser nodeRects.
-	fieldRects := parser fieldRects.
+	pngBytes := (FileStream readOnlyFileNamed: base, '.png') binary; contentsOfEntireFile.
+	jsonText := (FileStream readOnlyFileNamed: base, '.json') contentsOfEntireFile.
 	self deleteLayoutFiles.
-	renderAction ifNotNil: [renderAction value].
+	serial := decodeSerial := (decodeSerial ifNil: [0]) + 1.
+	aBoolean ifFalse: [
+		^ self installLayout: (self decodeLayoutPng: pngBytes json: jsonText) serial: serial].
+	decoding := true.
+	self changed.
+	[[| decoded |
+		decoded := self decodeLayoutPng: pngBytes json: jsonText.
+		Project current addDeferredUIMessage: [self installLayout: decoded serial: serial]]
+			on: Error
+			do: [:e | | message |
+				message := eng, ' output could not be read: ', e messageText.
+				Project current addDeferredUIMessage: [
+					serial = decodeSerial ifTrue: [
+						decoding := false.
+						self changed.
+						self error: message]]]]
+		forkAt: Processor userBackgroundPriority
+		named: 'GraphvizMorph decode'
 ]
 
 {
@@ -617,6 +658,26 @@ GraphvizMorph >> handlesMouseDown: evt [
 GraphvizMorph >> initialize [
 	super initialize.
 	pendingRender := false.
+]
+
+{
+	#category : #rendering,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
+}
+GraphvizMorph >> installLayout: formAndParser serial: serial [
+	"Everything is assigned together, so the previous graph stays drawable and
+	clickable until the new one is ready. Ignored if a newer layout has finished
+	in the meantime."
+	| parser |
+	serial = decodeSerial ifFalse: [^ self].
+	decoding := false.
+	parser := formAndParser second.
+	self image: formAndParser first.
+	graphScale := parser scale.
+	graphSize := parser graphSize.
+	nodeRects := parser nodeRects.
+	fieldRects := parser fieldRects.
+	renderAction ifNotNil: [renderAction value]
 ]
 
 {
@@ -944,16 +1005,19 @@ GraphvizMorph >> render [
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/3/2026 14:20'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 GraphvizMorph >> renderNow [
 	"Lay out in the caller's process, which is parked until the engine exits.
 	Both outputs come from ONE invocation: the engine lays the graph out once
 	either way, so a second call would double a stall that is already seconds
-	long on a large graph."
+	long on a large graph. Decodes in the caller's process too, so the graph is
+	installed when this returns."
 	| base |
 	base := self prepareLayoutFiles.
-	self finishLayoutWithStatus: (self runLayoutCommand: (self layoutCommandForBase: base)).
+	self
+		finishLayoutWithStatus: (self runLayoutCommand: (self layoutCommandForBase: base))
+		inBackground: false
 ]
 
 {

@@ -1912,7 +1912,7 @@ SWAPane >> buildCrumbRow [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:03'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
 }
 SWAPane >> buildHeaderRow [
 	"Build the wrapping button bar into headerRow: a generic pane HAMBURGER menu
@@ -1959,7 +1959,11 @@ SWAPane >> buildHeaderRow [
 			headerRow addMorphBack: (self buttonLabelled: 'Data' action: #popUpDataMenu)].
 		((ovl respondsTo: #sizeModeOptions) and: [ovl sizeModeOptions notEmpty]) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Size' action: #popUpSizeMenu)].
-		((ovl respondsTo: #colorModeOptions) and: [ovl colorModeOptions notEmpty]) ifTrue: [
+		"#hasColorModeOptions lets a view say so without computing the options, which
+		can mean analysing every shown class (SWAClassDiagram>>colorModeOptions)."
+		((ovl respondsTo: #hasColorModeOptions)
+			ifTrue: [ovl hasColorModeOptions]
+			ifFalse: [(ovl respondsTo: #colorModeOptions) and: [ovl colorModeOptions notEmpty]]) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Color' action: #popUpColorMenu)].
 		(view respondsTo: #decorationMetric) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Links' action: #popUpDecorationMenu)]].
