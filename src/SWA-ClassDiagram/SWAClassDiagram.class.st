@@ -984,14 +984,15 @@ SWAClassDiagram >> reviewBadgeRectFor: aFieldRect [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAClassDiagram >> rootForRangeView: aSymbol [
 	"Changes only draws just the classes the range touched."
 	| snapshot |
 	(aSymbol == #changes and: [gitChanges notNil]) ifFalse: [^ super rootForRangeView: aSymbol].
 	snapshot := gitChanges at: #snapshot.
-	(changesRoot notNil and: [changesRoot snapshot == snapshot]) ifTrue: [^ changesRoot].
+	(changesRoot notNil and: [changesRoot snapshot == snapshot and: [changesRoot markSet == (gitChanges at: #marks)]])
+		ifTrue: [^ changesRoot].
 	^ changesRoot := SWACodeMarkSetRootNode new
 		markSet: (gitChanges at: #marks);
 		snapshot: snapshot;
@@ -1123,7 +1124,7 @@ SWAClassDiagram >> showFocus [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:44'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAClassDiagram >> showGitChanges: aDictionary [
 	"A diagram opened on the live mark set filters against THAT set (see
@@ -1132,10 +1133,12 @@ SWAClassDiagram >> showGitChanges: aDictionary [
 	self syncToMarkSet: nil.
 	(self rangeView == #live and: [self isLiveCodeRoot: fullRoot]) ifTrue: [liveRoot := fullRoot].
 	liveRoot ifNil: [
-		liveRoot := SWACodeRootNode new
-			name: repositoryName;
-			addPackages: ((aDictionary at: #snapshot) packages collect: [:each | each packageName]);
-			yourself].
+		liveRoot := (aDictionary at: #snapshot)
+			ifNil: [fullRoot]
+			ifNotNil: [:snapshot | SWACodeRootNode new
+				name: repositoryName;
+				addPackages: (snapshot packages collect: [:each | each packageName]);
+				yourself]].
 	self rangeView == #live ifTrue: [rangeView := #changes].
 	self showRangeTree: aDictionary.
 ]

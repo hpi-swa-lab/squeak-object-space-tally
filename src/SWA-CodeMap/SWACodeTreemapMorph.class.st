@@ -1811,10 +1811,12 @@ SWACodeTreemapMorph >> provenanceListTitle [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:53'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWACodeTreemapMorph >> rangeViewChanged [
-	self colorMode: (self showsGitRange ifTrue: [#gitChanges] ifFalse: [self intrinsicColorMode]).
+	"Live changes keep the colour layer chosen for them, such as read against changed."
+	self hasLiveChanges ifFalse: [
+		self colorMode: (self showsGitRange ifTrue: [#gitChanges] ifFalse: [self intrinsicColorMode])].
 	self invalidateLayout.
 	self flushCache.
 ]

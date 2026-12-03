@@ -7,7 +7,7 @@ Layout mirrors SRMorphPanel: a child SRMeshObject carrying a vertical unit quad 
 "
 Class {
 	#name : #SRGCStats,
-	#superclass : #SRObject,
+	#superclass : #SRPanel,
 	#instVars : [
 		'source',
 		'meshObject',
@@ -66,7 +66,7 @@ SRGCStats class >> xrMenuFullGC: aMenu [
 
 {
 	#category : #'xr menu',
-	#'squeak_changestamp' : 'MCPServer 8/13/2026 15:10'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:43'
 }
 SRGCStats class >> xrMenuSpawn: aMenu [
 	<xrMenu: #(world debug) label: 'GC Stats (Fast)' priority: 435>
@@ -75,6 +75,7 @@ SRGCStats class >> xrMenuSpawn: aMenu [
 		position: aMenu position;
 		yourself.
 	aMenu world addChild: stats.
+	stats globalRotation: (stats alignedRotationFor: aMenu world camera globalTranslation).
 	^ stats
 ]
 
@@ -106,7 +107,7 @@ SRGCStats >> addCustomMenuItemsTo: aMenu [
 
 {
 	#category : #'as yet unclassified',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 11:16'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:44'
 }
 SRGCStats >> buildPanelAndMesh [
 	"Build (or rebuild) the panel model and the textured mesh from scratch. Extracted from
@@ -123,8 +124,8 @@ SRGCStats >> buildPanelAndMesh [
 	panel scaleForFactor: self class textureScale.
 
 	meshObject := SRMeshObject withMesh: SRPlane mesh.
-	"Plane mesh lies in XZ; stand it up to face +Z like SRMorphPanel does."
-	meshObject rotation: (Quaternion angle: 90 axis: Vector3 right).
+	"The same orientation as the SRMorphPanel plane, so the quad faces #forward and aligns like a frame."
+	meshObject rotation: (Quaternion angle: 90 axis: Vector3 right) * (Quaternion angle: 180 axis: Vector3 up).
 	self addChild: meshObject.
 
 	texture := nil.
@@ -315,7 +316,7 @@ SRGCStats >> source [
 
 {
 	#category : #stepping,
-	#'squeak_changestamp' : 'MCPServer 9/18/2026 14:38'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:57'
 }
 SRGCStats >> step: deltaTime [
 
@@ -329,7 +330,8 @@ SRGCStats >> step: deltaTime [
 	"Every frame is measured; only every #periodMillis composites and re-uploads the
 	texture, which costs far more than the frame it would be reporting."
 	suspended == true ifTrue: [^ self].
-	panel noteFrameMillis: (deltaTime ifNil: [0]).
+	"SRFrame's deltaTime is in seconds."
+	panel noteFrameMillis: (deltaTime ifNil: [0]) * 1000.
 	lastPaintMillis ifNil: [lastPaintMillis := Time millisecondClockValue].
 	Time millisecondClockValue - lastPaintMillis < self periodMillis ifTrue: [^ self].
 	self paint

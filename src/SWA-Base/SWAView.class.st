@@ -420,13 +420,13 @@ SWAView >> canEditSourceOf: aNode [
 
 {
 	#category : #editing,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAView >> canEditSourceOf: aNode shown: aShownText [
 	"Only members of the image, and only while their own text is shown rather than a
 	description or a diff."
 	aNode ifNil: [^ false].
-	self showsGitRange ifTrue: [^ false].
+	(self showsGitRange and: [self hasLiveChanges not]) ifTrue: [^ false].
 	((aNode isKindOf: SWACodeMethodNode) or: [aNode isKindOf: SWACodeClassNode]) ifFalse: [^ false].
 	((aNode subject isKindOf: SWASnapshotMethod) or: [aNode subject isKindOf: SWASnapshotBehavior])
 		ifTrue: [^ false].
@@ -1694,6 +1694,15 @@ SWAView >> handlesMouseWheel: evt [
 
 {
 	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+}
+SWAView >> hasLiveChanges [
+	"Changes of the live image, such as an OpenCode session's, rather than a range loaded from git: there is no tree of their own, so all range views draw the image."
+	^ gitChanges notNil and: [(gitChanges at: #snapshot ifAbsent: [nil]) isNil]
+]
+
+{
+	#category : #'range view',
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
 }
 SWAView >> hasRangeViews [
@@ -2643,14 +2652,15 @@ SWAView >> rangeView [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAView >> rangeView: aSymbol [
 	"#full, #context and #changes show the loaded range on the tree built from git,
 	#context with the neighbours of the changes added from the image; #live the image.
-	Without a range, #full and #context are views of a selection's context."
-	(aSymbol == #changes and: [snapshotRoot isNil]) ifTrue: [^ self].
-	(aSymbol ~~ #live and: [snapshotRoot isNil and: [context isNil]]) ifTrue: [^ self].
+	Without a range, #full and #context are views of a selection's context. Changes of
+	the live image have no tree of their own, so they are shown on the image's."
+	(aSymbol == #changes and: [snapshotRoot isNil and: [self hasLiveChanges not]]) ifTrue: [^ self].
+	(aSymbol ~~ #live and: [snapshotRoot isNil and: [context isNil and: [self hasLiveChanges not]]]) ifTrue: [^ self].
 	rangeView := aSymbol.
 	gitStatusCache := nil.
 	self installRoot: (self rootForRangeView: aSymbol).
@@ -3384,13 +3394,16 @@ SWAView >> showGitChanges: aDictionary [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAView >> showRangeTree: aDictionary [
 	"The range gets a tree of its own, built from git, so it can show what the image
 	no longer has. The image's tree is kept for #live."
 	(rootNode notNil and: [self rangeView == #live]) ifTrue: [liveRoot := rootNode].
 	liveRoot ifNil: [liveRoot := rootNode].
+	self hasLiveChanges ifTrue: [
+		snapshotRoot := nil.
+		^ self rangeView: (self rangeView == #live ifTrue: [#full] ifFalse: [self rangeView])].
 	(snapshotRoot isNil or: [snapshotRoot snapshot ~~ (aDictionary at: #snapshot)]) ifTrue: [
 		snapshotRoot := SWACodeSnapshotRootNode new
 			snapshot: (aDictionary at: #snapshot);
@@ -3583,7 +3596,7 @@ SWAView >> takeOverFrom: aView [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAView >> takeOverRangeRootsFrom: aView [
 	"A package root from aView becomes the live tree. A diagram of a range has none, so
@@ -3594,7 +3607,7 @@ SWAView >> takeOverRangeRootsFrom: aView [
 		self rangeView == #live ifTrue: [self installRoot: liveRoot]].
 	aView liveRoot ifNotNil: [:root | liveRoot := root].
 	liveRoot ifNil: [
-		liveRoot := (aView showsGitRange and: [aView gitChanges notNil])
+		liveRoot := (aView showsGitRange and: [aView gitChanges notNil and: [aView hasLiveChanges not]])
 			ifTrue: [SWACodeRootNode new
 				name: repositoryName;
 				addPackages: ((aView gitChanges at: #snapshot) packages collect: [:each | each packageName]);
