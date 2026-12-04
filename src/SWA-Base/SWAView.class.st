@@ -434,6 +434,17 @@ SWAView >> canEditSourceOf: aNode shown: aShownText [
 ]
 
 {
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAView >> canShowRangeView: aSymbol [
+	"Without a range, Changes only has nothing to show, and Full picture and Context need a selection's context."
+	(aSymbol == #changes and: [snapshotRoot isNil and: [self hasLiveChanges not]]) ifTrue: [^ false].
+	(aSymbol ~~ #live and: [snapshotRoot isNil and: [context isNil and: [self hasLiveChanges not]]]) ifTrue: [^ false].
+	^ true
+]
+
+{
 	#category : #navigation,
 	#'squeak_changestamp' : 'MCPServer 7/21/2026 14:55'
 }
@@ -2114,18 +2125,19 @@ SWAView >> lastChangeInfoFor: aNode [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 16:26'
 }
 SWAView >> lastChangeOf: aNode [
 	"The last-change info of a changed member: a Dictionary once known, nil while it
 	is being looked for or when there is none. The first ask starts the search in the
-	background; finding it repaints, and adds it to a sign-off made in the meantime."
+	background; finding it repaints, and adds it to a sign-off made in the meantime.
+	Changes of the live image have no history to search."
 	| key snapshot path to |
 	key := aNode markKey ifNil: [^ nil].
 	(self gitKindAt: key) ifNil: [^ nil].
 	(self lastChanges at: key ifAbsent: [nil]) ifNotNil: [:known |
 		^ known == #none | (known == #pending) ifTrue: [nil] ifFalse: [known]].
-	snapshot := gitChanges at: #snapshot ifAbsent: [^ nil].
+	snapshot := (gitChanges at: #snapshot ifAbsent: [nil]) ifNil: [^ nil].
 	path := snapshot classFilePathFor: key.
 	to := self gitHistory ifNotNil: [:history | history commitNamed: self resolvedToCommit].
 	(path isNil or: [to isNil]) ifTrue: [^ nil].
@@ -2652,15 +2664,14 @@ SWAView >> rangeView [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
 }
 SWAView >> rangeView: aSymbol [
 	"#full, #context and #changes show the loaded range on the tree built from git,
 	#context with the neighbours of the changes added from the image; #live the image.
 	Without a range, #full and #context are views of a selection's context. Changes of
 	the live image have no tree of their own, so they are shown on the image's."
-	(aSymbol == #changes and: [snapshotRoot isNil and: [self hasLiveChanges not]]) ifTrue: [^ self].
-	(aSymbol ~~ #live and: [snapshotRoot isNil and: [context isNil and: [self hasLiveChanges not]]]) ifTrue: [^ self].
+	(self canShowRangeView: aSymbol) ifFalse: [^ self].
 	rangeView := aSymbol.
 	gitStatusCache := nil.
 	self installRoot: (self rootForRangeView: aSymbol).
@@ -3866,9 +3877,10 @@ SWAView >> unregisterCrossReferenceLinks [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
 }
 SWAView >> updateRangeViewButtons [
+	navPanel ifNotNil: [:panel | panel updateRangeViewToggle].
 	rangeViewButtons ifNil: [^ self].
 	rangeViewButtons keysAndValuesDo: [:view :button |
 		button color: (view == self rangeView

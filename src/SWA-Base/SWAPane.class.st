@@ -72,7 +72,8 @@ Class {
 		'reviewedList',
 		'reviewedPrimaryIndex',
 		'reviewedHeight',
-		'contextButtons'
+		'contextButtons',
+		'rangeViewToggle'
 	],
 	#classVars : [
 		'CallTallyCounter',
@@ -1756,6 +1757,28 @@ SWAPane >> addPackageToWorkingSet [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:34'
+}
+SWAPane >> addRangeViewToggleTo: aRow [
+	| sample |
+	sample := self buttonLabelled: 'X' action: nil.
+	rangeViewToggle := SWASegmentedToggle new
+		target: view getSelector: #rangeView setSelector: #rangeView:;
+		enabledSelector: #canShowRangeView:;
+		font: sample firstSubmorph font color: sample firstSubmorph color;
+		segments: {
+			#full -> 'Full picture'.
+			#context -> 'Context: the changes and what reaches them or they reach'.
+			#changes -> 'Changes only'.
+			#live -> 'Live image'};
+		icons: self rangeViewIcons font: ((TextStyle named: #DejaVuSansMono) fontOfPointSize: 14);
+		yourself.
+	rangeViewToggle extent: rangeViewToggle width @ sample fullBounds height.
+	aRow addMorphBack: rangeViewToggle.
+]
+
+{
 	#category : #'code map - datasets',
 	#'squeak_changestamp' : 'MCPServer 7/15/2026 10:32'
 }
@@ -1912,7 +1935,7 @@ SWAPane >> buildCrumbRow [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:46'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
 }
 SWAPane >> buildHeaderRow [
 	"Build the wrapping button bar into headerRow: a generic pane HAMBURGER menu
@@ -1928,6 +1951,7 @@ SWAPane >> buildHeaderRow [
 	a STOP window (see #generateCallTallyDataset / #openTallyStopWindow)."
 	| menuButton ovl |
 	contextButtons := nil.
+	rangeViewToggle := nil.
 	headerRow := self newChromeRow
 		wrapDirection: #topToBottom;
 		vResizing: #shrinkWrap;
@@ -1977,6 +2001,8 @@ SWAPane >> buildHeaderRow [
 				at: kind
 				put: (self depthJumpButtonFor: kind letter: (letters at: kind)))].
 		self updateDepthButtons].
+	((view respondsTo: #hasRangeViews) and: [view hasRangeViews])
+		ifTrue: [self addRangeViewToggleTo: headerRow].
 	((view respondsTo: #supportsContext) and: [view supportsContext])
 		ifTrue: [self addContextButtonsTo: headerRow].
 	"Live name-search: dims tiles whose entity name doesn't match what you type."
@@ -5045,6 +5071,20 @@ SWAPane >> provenanceList [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:34'
+}
+SWAPane >> rangeViewIcons [
+	"DejaVu Sans Mono has these; the header font has none of them."
+	^ Dictionary new
+		at: #full put: (String with: (Character value: 16r25A3));
+		at: #context put: (String with: (Character value: 16r25CE));
+		at: #changes put: (String with: (Character value: 16r0394));
+		at: #live put: (String with: (Character value: 16r25CF));
+		yourself
+]
+
+{
 	#category : #'code map - working set',
 	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
@@ -6384,6 +6424,14 @@ SWAPane >> updatePackagesList [
 			ifTrue: [label]
 			ifFalse: [label, ' (', items size printString, ')'])].
 	packagesList ifNotNil: [packagesList updateList]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAPane >> updateRangeViewToggle [
+	rangeViewToggle ifNotNil: [:toggle | toggle changed].
 ]
 
 {
