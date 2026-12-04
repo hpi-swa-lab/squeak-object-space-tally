@@ -23,6 +23,23 @@ Class {
 
 {
 	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:28'
+}
+SWACodeSnapshot class >> changedPackageNamesIn: aWorkingCopy from: aCommit to: anotherCommit [
+	"The code packages whose directory differs. Git hashes equal contents equally, so the
+	others need not be parsed, which is most of the cost of a diff."
+	| from to mappers |
+	from := aWorkingCopy fsCommitFrom: aCommit.
+	to := aWorkingCopy fsCommitFrom: anotherCommit.
+	mappers := (aWorkingCopy metadataMapper loadMetadataFromFileSystem: to filesystem in: aWorkingCopy) mappers.
+	^ (mappers select: [:each |
+		(each isKindOf: GSCodeMapper) and: [
+			[(each hexHashIn: from) ~= (each hexHashIn: to)] on: Error do: [:e | true]]])
+				collect: [:each | each package name]
+]
+
+{
+	#category : #'instance creation',
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:04'
 }
 SWACodeSnapshot class >> repository: aRepositoryName from: aHexPrefix to: aHexPrefixOrNil packages: aCollectionOrNil [
@@ -30,6 +47,47 @@ SWACodeSnapshot class >> repository: aRepositoryName from: aHexPrefix to: aHexPr
 	^ self new
 		setRepository: aRepositoryName from: aHexPrefix to: aHexPrefixOrNil packages: aCollectionOrNil;
 		load;
+		yourself
+]
+
+{
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:28'
+}
+SWACodeSnapshot class >> uncommittedChangesIn: someWorkingCopies [
+	"What #changes answers, merged over the repositories, each from its head commit to the
+	image. There is no snapshot: everything changed is in the image, except what was removed."
+	| kinds priorSources packageNames problems |
+	kinds := Dictionary new.
+	priorSources := Dictionary new.
+	packageNames := Set new.
+	problems := OrderedCollection new.
+	'Uncommitted changes' displayProgressFrom: 0 to: someWorkingCopies size during: [:bar |
+		someWorkingCopies doWithIndex: [:each :index |
+			bar value: index - 1.
+			bar value: each name.
+			[ | history head changed snapshot |
+			  history := SWAGitHistory onWorkingCopyNamed: each name.
+			  head := each headCommit.
+			  changed := each withUnitOfWork: [
+				self changedPackageNamesIn: each from: head to: history imageCommit].
+			  changed isEmpty ifFalse: [
+				snapshot := self new
+					setRepository: each name from: (head hexHash first: 7) to: 'CURRENT' packages: changed;
+					loadQuietly;
+					yourself.
+				kinds addAll: snapshot kinds.
+				priorSources addAll: snapshot priorSources.
+				packageNames addAll: snapshot changedPackageNames]]
+				on: Error do: [:e | problems add: each name, ': ', e messageText]].
+		bar value: someWorkingCopies size].
+	^ Dictionary new
+		at: #kinds put: kinds;
+		at: #marks put: (SWAMarkSet new addAll: kinds keys; yourself);
+		at: #priorSources put: priorSources;
+		at: #snapshot put: nil;
+		at: #packageNames put: packageNames asSortedCollection asArray;
+		at: #problems put: problems asArray;
 		yourself
 ]
 
@@ -51,6 +109,15 @@ SWACodeSnapshot >> addSnapshots: aDictionary side: aSymbol [
 				(classesByName at: each className asString ifAbsent: [nil]) ifNotNil: [:cls |
 					(each classIsMeta ifTrue: [cls classSide] ifFalse: [cls])
 						addDefinition: each side: aSymbol]]]].
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWACodeSnapshot >> changedPackageNames [
+	^ ((kinds keys collect: [:each | classPackages at: (self classNameOfKey: each) ifAbsent: [nil]])
+		select: [:each | each notNil]) asSet
 ]
 
 {
@@ -128,9 +195,20 @@ SWACodeSnapshot >> kinds [
 
 {
 	#category : #loading,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:03'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
 }
 SWACodeSnapshot >> load [
+	UIManager default
+		informUser: 'Loading ', self rangeLabel
+		during: [self loadQuietly].
+]
+
+{
+	#category : #loading,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWACodeSnapshot >> loadQuietly [
+	"Without the progress note, for a background process: the note draws on the screen."
 	| history base head fromSnapshots toSnapshots |
 	history := SWAGitHistory onWorkingCopyNamed: repositoryName.
 	base := history commitNamed: fromHex.
@@ -140,11 +218,8 @@ SWACodeSnapshot >> load [
 		ifNotNil: [:prefix |
 			(history commitNamed: prefix)
 				ifNil: [^ self error: 'no commit or branch ', prefix, ' in ', repositoryName]].
-	UIManager default
-		informUser: 'Loading ', self rangeLabel
-		during: [
-			fromSnapshots := self snapshotsAt: base in: history workingCopy.
-			toSnapshots := self snapshotsAt: head in: history workingCopy].
+	fromSnapshots := self snapshotsAt: base in: history workingCopy.
+	toSnapshots := self snapshotsAt: head in: history workingCopy.
 	"The To side first, so a class that moved package is filed where it is now."
 	self addSnapshots: toSnapshots side: #to.
 	self addSnapshots: fromSnapshots side: #from.

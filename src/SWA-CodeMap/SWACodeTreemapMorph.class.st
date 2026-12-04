@@ -1811,11 +1811,12 @@ SWACodeTreemapMorph >> provenanceListTitle [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
 }
 SWACodeTreemapMorph >> rangeViewChanged [
-	"Live changes keep the colour layer chosen for them, such as read against changed."
-	self hasLiveChanges ifFalse: [
+	"Live changes keep the colour layer chosen for them, such as read against changed.
+	Uncommitted changes are a diff like a range and coloured as one."
+	(self hasLiveChanges and: [self isAllUncommitted not]) ifFalse: [
 		self colorMode: (self showsGitRange ifTrue: [#gitChanges] ifFalse: [self intrinsicColorMode])].
 	self invalidateLayout.
 	self flushCache.
@@ -2004,6 +2005,21 @@ SWACodeTreemapMorph >> shouldLayoutChildrenOf: aNode [
 }
 SWACodeTreemapMorph >> showGitChanges: aDictionary [
 	self showRangeTree: aDictionary.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWACodeTreemapMorph >> showPackagesNamed: somePackageNames [
+	| root missing |
+	root := liveRoot ifNil: [^ self].
+	missing := somePackageNames reject: [:each | root packageNames includes: each].
+	missing isEmpty ifTrue: [^ self].
+	root addPackages: missing.
+	navPanel ifNotNil: [:panel |
+		panel renameCodeRootToItsPackages.
+		panel rebuildCodeMap].
 ]
 
 {

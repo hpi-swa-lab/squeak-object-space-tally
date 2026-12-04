@@ -342,6 +342,14 @@ SWAView >> adoptDatasetsFrom: anotherView [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> allUncommittedName [
+	^ 'All repositories, uncommitted'
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 15:54'
 }
@@ -1109,7 +1117,7 @@ SWAView >> dataPanelExtrasFor: aPane [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
 }
 SWAView >> dataPanelFor: aPane [
 	"The Data flap's contents: the commit range this view is a picture of. Each
@@ -1123,7 +1131,7 @@ SWAView >> dataPanelFor: aPane [
 
 	Wraps like the header bar, so a narrow pane stacks the fields instead of
 	overflowing its window."
-	| row reload |
+	| row reload uncommitted |
 	row := Morph new
 		color: Color transparent;
 		layoutPolicy: TableLayout new;
@@ -1138,6 +1146,10 @@ SWAView >> dataPanelFor: aPane [
 		target: self;
 		yourself.
 	reload setBalloonText: 'Diff this range again, picking up new commits'.
+	uncommitted := (aPane buttonLabelled: 'Uncommitted' action: #loadAllUncommitted)
+		target: self;
+		yourself.
+	uncommitted setBalloonText: 'What is not committed yet, in every repository'.
 	row
 		addMorphBack: (SWAComboFieldMorph new
 			on: self get: #repositoryName set: #repositoryName:
@@ -1148,7 +1160,8 @@ SWAView >> dataPanelFor: aPane [
 		addMorphBack: (SWAComboFieldMorph new
 			on: self get: #toCommitLabel set: #toCommit:
 			choices: #toCommitChoices label: 'To' width: 210);
-		addMorphBack: reload.
+		addMorphBack: reload;
+		addMorphBack: uncommitted.
 	(self dataPanelExtrasFor: aPane) do: [:each | row addMorphBack: each].
 	^ row
 ]
@@ -1917,6 +1930,14 @@ SWAView >> intrinsicColorMode [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> isAllUncommitted [
+	^ repositoryName = self allUncommittedName
+]
+
+{
 	#category : #context,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
 }
@@ -2207,7 +2228,15 @@ SWAView >> liveRoot [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:28'
+}
+SWAView >> loadAllUncommitted [
+	self showAllUncommitted: (SWACodeSnapshot uncommittedChangesIn: SWAGitHistory workingCopies).
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
 }
 SWAView >> loadGitRange [
 	"Load the range and hand it to #showGitChanges:. Answers whether it loaded.
@@ -2217,6 +2246,9 @@ SWAView >> loadGitRange [
 	An end that will not resolve is REPORTED -- answering false quietly would look
 	exactly like a range that changed nothing."
 	| from to result |
+	self isAllUncommitted ifTrue: [
+		self loadAllUncommitted.
+		^ true].
 	(repositoryName isNil or: [fromCommit isNil]) ifTrue: [^ false].
 	to := self resolvedToCommit.
 	from := self resolvedFromCommit.
@@ -3304,6 +3336,34 @@ SWAView >> shareDatasetsOf: aView [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> showAllUncommitted: aDictionary [
+	"No review scope: a sign-off has to name a fixed version, and the image is none."
+	| problems |
+	repositoryName := self allUncommittedName.
+	fromCommit := nil.
+	toCommit := 'CURRENT'.
+	gitChanges := aDictionary.
+	lastChanges := nil.
+	self priorSources: (aDictionary at: #priorSources).
+	self reviewScope: nil.
+	self showGitChanges: aDictionary.
+	self showPackagesNamed: (aDictionary at: #packageNames).
+	self rangeView: #changes.
+	self updateWindowLabel.
+	self refreshDataPanel.
+	problems := aDictionary at: #problems.
+	navPanel ifNotNil: [:panel |
+		panel showMessage: (problems isEmpty
+			ifTrue: [(aDictionary at: #kinds) size printString, ' uncommitted changes in ',
+				(aDictionary at: #packageNames) size printString, ' packages']
+			ifFalse: [String streamContents: [:stream |
+				problems do: [:each | stream nextPutAll: each] separatedBy: [stream nextPutAll: '; ']]])].
+]
+
+{
 	#category : #context,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
 }
@@ -3401,6 +3461,14 @@ SWAView >> showGitChanges: aDictionary [
 	"Show a loaded range, see #changesForRepository:from:to: for the keys. The prior
 	sources and the review scope are already in place."
 	self subclassResponsibility.
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> showPackagesNamed: somePackageNames [
+	"Make sure the image's tree has these packages, for a view whose tree is a package list."
 ]
 
 {
