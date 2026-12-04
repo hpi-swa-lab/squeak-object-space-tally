@@ -52,41 +52,55 @@ SWACodeSnapshot class >> repository: aRepositoryName from: aHexPrefix to: aHexPr
 
 {
 	#category : #'instance creation',
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:28'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:57'
 }
 SWACodeSnapshot class >> uncommittedChangesIn: someWorkingCopies [
+	^ 'Uncommitted changes' displayProgressFrom: 0 to: someWorkingCopies size during: [:bar |
+		self uncommittedChangesIn: someWorkingCopies progress: [:index :name |
+			bar value: index - 1.
+			bar value: name]]
+]
+
+{
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:01'
+}
+SWACodeSnapshot class >> uncommittedChangesIn: someWorkingCopies progress: aBlock [
 	"What #changes answers, merged over the repositories, each from its head commit to the
-	image. There is no snapshot: everything changed is in the image, except what was removed."
-	| kinds priorSources packageNames problems |
+	image, plus the changed packages of each repository. There is no snapshot: everything
+	changed is in the image, except what was removed.
+	aBlock gets the index and name of each repository before it is diffed."
+	| kinds priorSources repositories packageNames problems |
 	kinds := Dictionary new.
 	priorSources := Dictionary new.
-	packageNames := Set new.
+	repositories := Dictionary new.
 	problems := OrderedCollection new.
-	'Uncommitted changes' displayProgressFrom: 0 to: someWorkingCopies size during: [:bar |
-		someWorkingCopies doWithIndex: [:each :index |
-			bar value: index - 1.
-			bar value: each name.
-			[ | history head changed snapshot |
-			  history := SWAGitHistory onWorkingCopyNamed: each name.
-			  head := each headCommit.
-			  changed := each withUnitOfWork: [
-				self changedPackageNamesIn: each from: head to: history imageCommit].
-			  changed isEmpty ifFalse: [
-				snapshot := self new
-					setRepository: each name from: (head hexHash first: 7) to: 'CURRENT' packages: changed;
-					loadQuietly;
-					yourself.
-				kinds addAll: snapshot kinds.
-				priorSources addAll: snapshot priorSources.
-				packageNames addAll: snapshot changedPackageNames]]
-				on: Error do: [:e | problems add: each name, ': ', e messageText]].
-		bar value: someWorkingCopies size].
+	someWorkingCopies doWithIndex: [:each :index |
+		aBlock value: index value: each name.
+		[ | history head changed snapshot |
+		  history := SWAGitHistory onWorkingCopyNamed: each name.
+		  head := each headCommit.
+		  changed := each withUnitOfWork: [
+			self changedPackageNamesIn: each from: head to: history imageCommit].
+		  changed isEmpty ifFalse: [
+			snapshot := self new
+				setRepository: each name from: (head hexHash first: 7) to: 'CURRENT' packages: changed;
+				loadQuietly;
+				yourself.
+			kinds addAll: snapshot kinds.
+			priorSources addAll: snapshot priorSources.
+			snapshot changedPackageNames ifNotEmpty: [:names |
+				repositories at: each name put: names asSortedCollection asArray]]]
+			on: Error do: [:e | problems add: each name, ': ', e messageText]].
+	packageNames := Set new.
+	repositories do: [:names | packageNames addAll: names].
 	^ Dictionary new
 		at: #kinds put: kinds;
 		at: #marks put: (SWAMarkSet new addAll: kinds keys; yourself);
 		at: #priorSources put: priorSources;
 		at: #snapshot put: nil;
 		at: #packageNames put: packageNames asSortedCollection asArray;
+		at: #repositories put: repositories;
 		at: #problems put: problems asArray;
 		yourself
 ]

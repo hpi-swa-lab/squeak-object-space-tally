@@ -676,6 +676,34 @@ SWAPane class >> openOnPackageNamed: aPackageGlob leafKind: aKindOrNil [
 ]
 
 {
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:59'
+}
+SWAPane class >> openOnUncommittedChanges [
+	"A code map of exactly the packages with uncommitted changes, in every repository,
+	showing those changes. Asked again while it is looking, it stops."
+	SWAUncommittedChangesSearch toggleThen: [:changes | self openOnUncommittedChanges: changes].
+]
+
+{
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:57'
+}
+SWAPane class >> openOnUncommittedChanges: aDictionary [
+	| names window |
+	names := aDictionary at: #packageNames.
+	names isEmpty ifTrue: [
+		^ UIManager default inform: ((aDictionary at: #problems) ifEmpty: ['Nothing uncommitted'] ifNotEmpty: [:problems |
+			String streamContents: [:stream | problems do: [:each | stream nextPutAll: each] separatedBy: [stream cr]]])].
+	window := self
+		openOnPackageNamed: (String streamContents: [:stream |
+			names do: [:each | stream nextPutAll: each] separatedBy: [stream nextPutAll: ', ']])
+		leafKind: #method.
+	(window allMorphs detect: [:each | each isKindOf: SWAPane]) view showAllUncommitted: aDictionary.
+	^ window
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 6/23/2026 15:37'
 }
@@ -1260,6 +1288,15 @@ SWAPane class >> xrMenuOpenSqueakXRCodeMap: aMenu [
 ]
 
 {
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:57'
+}
+SWAPane class >> xrMenuOpenUncommittedChanges: aMenu [
+	<xrMenu: #(world code) label: #xrMenuUncommittedChangesLabel priority: 310>
+	^ self openOnUncommittedChanges
+]
+
+{
 	#category : #'xr frame profiling',
 	#'squeak_changestamp' : 'MCPServer 9/17/2026 17:51'
 }
@@ -1390,6 +1427,16 @@ SWAPane class >> xrMenuTraceTenFrames: aMenu [
 	levels evicted away. There is still no 1000-frame trace -- a profile can average
 	over a thousand frames and say something true, a trace cannot average."
 	^ self traceXRFrames: 10
+]
+
+{
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:59'
+}
+SWAPane class >> xrMenuUncommittedChangesLabel [
+	^ SWAUncommittedChangesSearch current
+		ifNil: ['Changes']
+		ifNotNil: [:search | 'Changes: stop looking (', (search status ifNil: ['']), ')']
 ]
 
 {

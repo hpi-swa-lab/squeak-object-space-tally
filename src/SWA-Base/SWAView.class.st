@@ -2228,10 +2228,12 @@ SWAView >> liveRoot [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:28'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:59'
 }
 SWAView >> loadAllUncommitted [
-	self showAllUncommitted: (SWACodeSnapshot uncommittedChangesIn: SWAGitHistory workingCopies).
+	SWAUncommittedChangesSearch new
+		whenDone: [:changes | self showAllUncommitted: changes];
+		start: SWAGitHistory workingCopies.
 ]
 
 {
@@ -3337,7 +3339,7 @@ SWAView >> shareDatasetsOf: aView [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
 }
 SWAView >> showAllUncommitted: aDictionary [
 	"No review scope: a sign-off has to name a fixed version, and the image is none."
@@ -3350,7 +3352,7 @@ SWAView >> showAllUncommitted: aDictionary [
 	self priorSources: (aDictionary at: #priorSources).
 	self reviewScope: nil.
 	self showGitChanges: aDictionary.
-	self showPackagesNamed: (aDictionary at: #packageNames).
+	self showRepositories: (aDictionary at: #repositories).
 	self rangeView: #changes.
 	self updateWindowLabel.
 	self refreshDataPanel.
@@ -3465,14 +3467,6 @@ SWAView >> showGitChanges: aDictionary [
 
 {
 	#category : #'range view',
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
-}
-SWAView >> showPackagesNamed: somePackageNames [
-	"Make sure the image's tree has these packages, for a view whose tree is a package list."
-]
-
-{
-	#category : #'range view',
 	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }
 SWAView >> showRangeTree: aDictionary [
@@ -3492,6 +3486,14 @@ SWAView >> showRangeTree: aDictionary [
 		snapshotRoot children isEmpty ifTrue: [
 			self reportProblem: 'none of this view''s packages are in ', repositoryName]].
 	self rangeView: (self rangeView == #live ifTrue: [#full] ifFalse: [self rangeView]).
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWAView >> showRepositories: aDictionary [
+	"repository name -> package names. Makes sure the image's tree has these packages, and groups them by repository, for a view whose tree is a package list."
 ]
 
 {

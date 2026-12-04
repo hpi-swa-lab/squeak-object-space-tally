@@ -2009,14 +2009,16 @@ SWACodeTreemapMorph >> showGitChanges: aDictionary [
 
 {
 	#category : #'git range',
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
 }
-SWACodeTreemapMorph >> showPackagesNamed: somePackageNames [
-	| root missing |
+SWACodeTreemapMorph >> showRepositories: aDictionary [
+	| root names |
 	root := liveRoot ifNil: [^ self].
-	missing := somePackageNames reject: [:each | root packageNames includes: each].
-	missing isEmpty ifTrue: [^ self].
-	root addPackages: missing.
+	names := Set new.
+	aDictionary do: [:each | names addAll: each].
+	root
+		addPackages: (names reject: [:each | root packageNames includes: each]) asArray;
+		repositories: aDictionary.
 	navPanel ifNotNil: [:panel |
 		panel renameCodeRootToItsPackages.
 		panel rebuildCodeMap].

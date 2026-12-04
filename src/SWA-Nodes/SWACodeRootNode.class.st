@@ -25,7 +25,8 @@ Class {
 		'displayName',
 		'categoryOwners',
 		'packageParents',
-		'classFilter'
+		'classFilter',
+		'repositories'
 	],
 	#category : #'SWA-Nodes',
 	#'squeak_changestamp' : '<historical>'
@@ -80,7 +81,7 @@ SWACodeRootNode >> allPackageInfos [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 8/6/2026 11:31'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
 }
 SWACodeRootNode >> buildChildren [
 	"One SWACodePackageNode per TOP-LEVEL selected package (those with no selected
@@ -88,11 +89,30 @@ SWACodeRootNode >> buildChildren [
 	SWACodePackageNode>>buildChildren, so e.g. 'Graphics-Fonts' becomes a child of
 	'Graphics' rather than a sibling. Sorted by name."
 	| nodes |
+	repositories ifNotNil: [^ self buildRepositoryChildren].
 	nodes := ((self childPackageInfosOf: nil)
 		collect: [:pkg | SWACodePackageNode on: pkg parent: self]) asOrderedCollection.
 	"See #classFilter:: a selected package none of whose classes survive the filter
 	is dropped rather than tiled as an empty header."
 	self hasClassFilter ifTrue: [nodes := nodes select: [:n | n children notEmpty]].
+	^ nodes
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:01'
+}
+SWACodeRootNode >> buildRepositoryChildren [
+	"One node per repository holding a selected package; the packages of no listed repository stay at the top."
+	| grouped nodes |
+	grouped := Set new.
+	repositories do: [:names | grouped addAll: names].
+	nodes := (repositories keys asSortedCollection
+		collect: [:each | SWACodeRepositoryNode on: each parent: self]) asOrderedCollection.
+	nodes := nodes select: [:each | each children notEmpty].
+	nodes addAll: (((self childPackageInfosOf: nil)
+		reject: [:each | grouped includes: each packageName])
+			collect: [:each | SWACodePackageNode on: each parent: self]).
 	^ nodes
 ]
 
@@ -259,6 +279,14 @@ SWACodeRootNode >> packageNames [
 ]
 
 {
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWACodeRootNode >> packageNamesOfRepository: aString [
+	^ repositories ifNil: [#()] ifNotNil: [:each | each at: aString ifAbsent: [#()]]
+]
+
+{
 	#category : #building,
 	#'squeak_changestamp' : 'MCPServer 9/17/2026 11:22'
 }
@@ -309,4 +337,14 @@ SWACodeRootNode >> removePackages: aGlobOrList [
 	categoryOwners := nil.
 	packageParents := nil.
 	^ self
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWACodeRootNode >> repositories: aDictionaryOrNil [
+	"repository name -> its package names, to group the packages by repository; nil for no repository level."
+	repositories := aDictionaryOrNil.
+	children := nil.
 ]
