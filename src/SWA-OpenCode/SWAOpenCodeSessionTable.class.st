@@ -237,7 +237,7 @@ SWAOpenCodeSessionTable >> list [
 
 {
 	#category : #menus,
-	#'squeak_changestamp' : 'MCPServer 8/6/2026 15:16'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
 }
 SWAOpenCodeSessionTable >> listMenu: aMenu [
 	"Sorting, then everything the button bar does NOT carry: the older per-session
@@ -245,6 +245,8 @@ SWAOpenCodeSessionTable >> listMenu: aMenu [
 	rather than on the bar."
 	| sortMenu |
 	aMenu addTitle: 'sessions'.
+	aMenu add: 'switch project...' target: self selector: #switchProject.
+	aMenu addLine.
 	sortMenu := MenuMorph new.
 	self class columns doWithIndex: [:c :i |
 		sortMenu add: c first target: self selector: #sortByColumnIndex: argument: i].
@@ -341,12 +343,12 @@ SWAOpenCodeSessionTable >> on: aHistory [
 
 {
 	#category : #opening,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 15:31'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
 }
 SWAOpenCodeSessionTable >> open [
 	"A multi-column list of sessions over a detail pane."
 	| window list detail |
-	window := SystemWindow labelled: 'opencode sessions -- ' , history worktree.
+	window := SystemWindow labelled: self windowLabel.
 	window model: self.
 	list := PluggableMultiColumnListMorph
 		on: self
@@ -624,6 +626,22 @@ SWAOpenCodeSessionTable >> summaryText [
 ]
 
 {
+	#category : #opening,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeSessionTable >> switchProject [
+	"Reload this window on another project, of either store, rather than opening a
+	second one."
+	| choice |
+	choice := SWAOpenCodeHistory chooseProject: 'Switch to opencode project:'.
+	choice ifNil: [^ self].
+	Cursor wait showWhile: [self on: (SWAOpenCodeHistory forWorktree: choice second store: choice first)].
+	self containingWindow ifNotNil: [:window | window setLabel: self windowLabel].
+	self changed: #list; changed: #selectionIndex; changed: #detail.
+	self updateButtonStates.
+]
+
+{
 	#category : #list,
 	#'squeak_changestamp' : 'MCPServer 8/5/2026 15:03'
 }
@@ -656,4 +674,12 @@ SWAOpenCodeSessionTable >> updateButtonStates [
 	buttons do: [:b |
 		(b valueOfProperty: #needsSelection ifAbsent: [false])
 			ifTrue: [b color: c]]
+]
+
+{
+	#category : #opening,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeSessionTable >> windowLabel [
+	^ 'opencode sessions -- ' , (SWAOpenCodeDb labelForPath: history db path) , ' ' , history worktree
 ]

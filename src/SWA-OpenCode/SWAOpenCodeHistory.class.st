@@ -49,6 +49,50 @@ Class {
 
 {
 	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeHistory class >> chooseProject: aTitle [
+	"{store path. worktree} picked from the projects of every store, or nil. A pick in
+	the live store becomes the new default worktree."
+	| choices choice |
+	choices := OrderedCollection new.
+	SWAOpenCodeDb stores do: [:store |
+		| db |
+		db := SWAOpenCodeDb onPath: store second.
+		[(db projects collect: [:p | p at: 2]) asSet asSortedCollection do: [:worktree |
+			choices add: {store first. store second. worktree}]]
+			ensure: [db close]].
+	choices isEmpty ifTrue: [^ self error: 'The opencode stores have no projects'].
+	choice := UIManager default
+		chooseFrom: (choices collect: [:each | '[' , each first , '] ' , each third])
+		values: choices
+		title: aTitle.
+	choice ifNil: [^ nil].
+	choice second = SWAOpenCodeDb defaultPath ifTrue: [self defaultWorktree: choice third].
+	^ {choice second. choice third}
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
+}
+SWAOpenCodeHistory class >> chooseWorktree: aTitle [
+	"Ask which opencode project to show and remember the answer as the new default.
+	Answers nil if the user cancels."
+	| worktrees choice |
+	worktrees := (SWAOpenCodeDb default projects collect: [:p | p at: 2])
+		asSet asSortedCollection asArray.
+	worktrees isEmpty ifTrue: [^ self error: 'The opencode store has no projects'].
+	choice := UIManager default
+		chooseFrom: worktrees
+		values: worktrees
+		title: aTitle.
+	choice ifNil: [^ nil].
+	^ self defaultWorktree: choice
+]
+
+{
+	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:33'
 }
 SWAOpenCodeHistory class >> default [
@@ -103,14 +147,24 @@ SWAOpenCodeHistory class >> flushCache [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:33'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
 }
 SWAOpenCodeHistory class >> forWorktree: aString [
-	"A SCANNED history, cached per worktree. The scan is a ~30 s sequential read of
-	a 1.4 GB table, so paying it twice in one image would be a bug, not a slowdown.
-	Send #flushCache after copying in a newer store."
+	^ self forWorktree: aString store: SWAOpenCodeDb defaultPath
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeHistory class >> forWorktree: aString store: aPath [
+	"A SCANNED history, cached per store and worktree. The scan of a large store takes
+	~30 s, so paying it twice in one image would be a bug, not a slowdown. Send
+	#flushCache after copying in a newer store."
 	Cache ifNil: [Cache := Dictionary new].
-	^ Cache at: aString ifAbsentPut: [(self onWorktree: aString) scan]
+	^ Cache
+		at: {aPath. aString}
+		ifAbsentPut: [(self onWorktree: aString db: (SWAOpenCodeDb onPath: aPath)) scan]
 ]
 
 {
@@ -144,25 +198,25 @@ SWAOpenCodeHistory class >> openSessionTable [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:35'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
 }
 SWAOpenCodeHistory class >> resolvedWorktree [
-	"#defaultWorktree if the store actually has it, otherwise ask -- and remember the
-	answer as the new default. The store is not ours: projects appear and disappear as
-	you work elsewhere, so a hardwired path is a failed scan waiting to happen.
-	Answers nil if the user cancels."
-	| worktrees choice |
-	worktrees := (SWAOpenCodeDb default projects collect: [:p | p at: 2])
-		asSet asSortedCollection asArray.
-	(worktrees includes: self defaultWorktree) ifTrue: [^ self defaultWorktree].
-	worktrees isEmpty ifTrue: [^ self error: 'The opencode store has no projects'].
-	choice := UIManager default
-		chooseFrom: worktrees
-		values: worktrees
-		title: 'No opencode project at ', self defaultWorktree, '.
-Pick one:'.
-	choice ifNil: [^ nil].
-	^ self defaultWorktree: choice
+	"#defaultWorktree if the store actually has it, otherwise ask. The store is not ours:
+	projects appear and disappear as you work elsewhere, so a hardwired path is a failed
+	scan waiting to happen. Answers nil if the user cancels."
+	((SWAOpenCodeDb default projects collect: [:p | p at: 2]) includes: self defaultWorktree)
+		ifTrue: [^ self defaultWorktree].
+	^ self chooseWorktree: 'No opencode project at ', self defaultWorktree, '.
+Pick one:'
+]
+
+{
+	#category : #opening,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:52'
+}
+SWAOpenCodeHistory class >> xrMenuOpenSessionTable: aMenu [
+	<xrMenu: #(world tools) label: 'OpenCode Sessions' priority: 217>
+	^ self openSessionTable
 ]
 
 {

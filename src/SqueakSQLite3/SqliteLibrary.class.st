@@ -256,7 +256,7 @@ SqliteLibrary >> apiStep: hStmt [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:58'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:42'
 }
 SqliteLibrary >> bindArg: arg at: index in: stmt [
 
@@ -268,7 +268,9 @@ SqliteLibrary >> bindArg: arg at: index in: stmt [
 	above 2^31 through sqlite3_bind_int wraps it, silently matching the wrong row."
 	arg isInteger ifTrue:[^self apiBindInt64: stmt with: index with: arg].
 	arg isFloat ifTrue:[^self apiBindDouble: stmt with: index with: arg].
-	arg isString ifTrue:[^self apiBindText: stmt with: index with: arg with: arg size with: -1].
+	arg isString ifTrue:[ | utf8 |
+		utf8 := arg squeakToUtf8.
+		^self apiBindText: stmt with: index with: utf8 with: utf8 size with: -1].
 	(arg isKindOf: DateAndTime) ifTrue:[ | string |
 		string := String streamContents:[:s|
 			arg printYMDOn: s withLeadingSpace: false.
@@ -330,14 +332,15 @@ SqliteLibrary >> close: anSqliteRef [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:58'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:42'
 }
 SqliteLibrary >> execute: query args: args on: sqliteRef do: aBlock [
 	"Execute the given query, binding the arguments as needed"
 
-	| ppStmt hStmt code colCount result value err names rval |
+	| ppStmt hStmt code colCount result value err names rval sql |
+	sql := query squeakToUtf8.
 	ppStmt := DoubleWordArray new: 1.
-	(err := self apiPrepareV2: sqliteRef with: query with: query size with: ppStmt with: nil) == 0
+	(err := self apiPrepareV2: sqliteRef with: sql with: sql size with: ppStmt with: nil) == 0
 		ifFalse:[self error: 'sqlite3_prepare_v2 failed (', err printString, '): ',
 			(self apiErrorMessage: sqliteRef)].
 	hStmt := ppStmt at: 1.
@@ -364,7 +367,8 @@ SqliteLibrary >> execute: query args: args on: sqliteRef do: aBlock [
 				which turns every millisecond timestamp into a negative number."
 				[1] -> [value := self apiColumnInt64: hStmt with: colIdx].
 				[2] -> [value := self apiColumnDouble: hStmt with: colIdx].
-				[3] -> [value := self apiColumnText: hStmt with: colIdx].
+				"SQLite text is UTF-8; without decoding, a middle dot arrives as two characters."
+				[3] -> [value := (self apiColumnText: hStmt with: colIdx) utf8ToSqueak].
 				[4] -> [self error: 'Blobs are not supported'].
 				[5] -> [value := nil].
 			}.
