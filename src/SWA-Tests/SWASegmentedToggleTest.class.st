@@ -66,6 +66,17 @@ SWASegmentedToggleTest >> testIconsReplaceLabels [
 
 {
 	#category : #tests,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
+}
+SWASegmentedToggleTest >> testOuterEndsAreUpright [
+	self assert: #a equals: (toggle keyAt: toggle left + 1 @ (toggle top + 1)).
+	self assert: #b equals: (toggle keyAt: toggle right - 2 @ (toggle bottom - 1)).
+	self assert: toggle left equals: (toggle cornersOf: 1) first x.
+	self assert: (toggle cornersOf: 2) second x equals: (toggle cornersOf: 2) third x
+]
+
+{
+	#category : #tests,
 	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:23'
 }
 SWASegmentedToggleTest >> testSeparatorsAreSlanted [

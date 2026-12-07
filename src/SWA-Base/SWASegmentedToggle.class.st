@@ -31,30 +31,44 @@ SWASegmentedToggle >> balloonText [
 
 {
 	#category : #drawing,
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:34'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
+}
+SWASegmentedToggle >> cornersOf: anIndex [
+	"Inner separators slant, the outer ends stand upright."
+	| edges left right topLeft topRight bottomRight |
+	edges := self segmentEdges.
+	left := self left + (edges at: anIndex).
+	right := self left + (edges at: anIndex + 1).
+	topLeft := anIndex = 1 ifTrue: [left] ifFalse: [left + self shift + 1].
+	topRight := right + self shift - 1.
+	bottomRight := anIndex = segments size ifTrue: [topRight] ifFalse: [right - 1].
+	^ {topLeft @ self top. topRight @ self top. bottomRight @ self bottom. left + (anIndex = 1 ifTrue: [0] ifFalse: [1]) @ self bottom}
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
 }
 SWASegmentedToggle >> drawOn: aCanvas [
-	| edges shift selected |
-	edges := self segmentEdges.
-	shift := self shift.
+	| selected |
 	selected := self selectedKey.
-	segments doWithIndex: [:segment :index | | left right fill text segmentFont |
-		left := self left + (edges at: index).
-		right := self left + (edges at: index + 1).
+	segments doWithIndex: [:segment :index | | corners fill text segmentFont middle |
+		corners := self cornersOf: index.
 		fill := segment key = selected
 			ifTrue: [Color h: 210 s: 0.6 v: 0.7]
 			ifFalse: [color].
 		(self isEnabled: segment key) ifFalse: [fill := fill alphaMixed: 0.5 with: (Color gray: 0.15)].
 		aCanvas
-			drawPolygon: {left + shift + 1 @ self top. right + shift - 1 @ self top. right - 1 @ self bottom. left + 1 @ self bottom}
+			drawPolygon: corners
 			fillStyle: fill
 			borderWidth: 1
 			borderColor: Color gray.
 		text := self textOf: segment.
 		segmentFont := self fontOf: segment.
+		middle := (corners inject: 0 into: [:sum :each | sum + each x]) / 4.
 		aCanvas
 			drawString: text
-			at: ((left + right + shift - (segmentFont widthOfString: text)) // 2) @ (self top + (self height - segmentFont height // 2))
+			at: (middle - ((segmentFont widthOfString: text) / 2)) rounded @ (self top + (self height - segmentFont height // 2))
 			font: segmentFont
 			color: ((self isEnabled: segment key) ifTrue: [textColor] ifFalse: [textColor alpha: 0.4])].
 ]
@@ -177,15 +191,17 @@ SWASegmentedToggle >> isEnabled: aKey [
 
 {
 	#category : #geometry,
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
 }
 SWASegmentedToggle >> keyAt: aPoint [
+	"Left of the first separator is the first segment, right of the last the last one, now that the ends stand upright."
 	| x edges |
+	segments isEmpty ifTrue: [^ nil].
 	x := aPoint x - self left - (self shift * (self bottom - aPoint y) / self height).
 	edges := self segmentEdges.
-	1 to: segments size do: [:index |
-		(x >= (edges at: index) and: [x < (edges at: index + 1)]) ifTrue: [^ (segments at: index) key]].
-	^ nil
+	2 to: segments size do: [:index |
+		x < (edges at: index) ifTrue: [^ (segments at: index - 1) key]].
+	^ segments last key
 ]
 
 {
@@ -227,10 +243,10 @@ SWASegmentedToggle >> mouseMove: anEvent [
 
 {
 	#category : #geometry,
-	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
 }
 SWASegmentedToggle >> padding [
-	^ 6
+	^ 10
 ]
 
 {
