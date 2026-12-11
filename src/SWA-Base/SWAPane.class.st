@@ -2363,11 +2363,11 @@ SWAPane >> codeViewKey [
 
 {
 	#category : #structure,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 14:27'
 }
 SWAPane >> codeViewSpecs [
 	"{ key. label. view class name } for each view of code the pane switches between in place."
-	^ #(#(#codeMap 'Code map' #SWACodeTreemapMorph) #(#classDiagram 'Class diagram' #SWAClassDiagram) #(#browser 'Browser' #SWACodeBrowser) #(#linear 'Linear' #SWACodeLinearView))
+	^ #(#(#codeMap 'Code map' #SWACodeTreemapMorph) #(#classDiagram 'Class diagram' #SWAClassDiagram) #(#browser 'Browser' #SWACodeBrowser) #(#linear 'Linear' #SWACodeLinearView) #(#xrCode 'XR Code' #SWAXRCodeView))
 ]
 
 {
@@ -3323,6 +3323,19 @@ SWAPane >> growDataRowBy: deltaPixels [
 	newH = dataRow height ifTrue: [^ self].
 	dataRow vResizing: #rigid; height: newH.
 	self layoutChanged
+]
+
+{
+	#category : #source,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:21'
+}
+SWAPane >> growDetailsPaneBy: deltaPixels [
+	"From the splitter right of the details box. Its width is kept by the box's column."
+	| column |
+	column := (detailsPane ifNil: [^ self]) owner ifNil: [^ self].
+	column width: (((column width + deltaPixels) max: 120) min: 900).
+	sourceRow ifNotNil: [:row | row layoutChanged].
+	self layoutChanged.
 ]
 
 {
@@ -4492,7 +4505,7 @@ SWAPane >> newSourceMorph [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:22'
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:20'
 }
 SWAPane >> newSourceRow [
 	"The bottom (Show-mode) area: a left-to-right row. For the Code Map (which has
@@ -4512,7 +4525,10 @@ SWAPane >> newSourceRow [
 		height: 220;
 		yourself.
 	(view respondsTo: #detailInfoString) ifTrue: [
-		row addMorphBack: self newDetailsPane].
+		row addMorphBack: self newDetailsPane.
+		row addMorphBack: (SWASplitter vertical
+			resizeAction: [:delta | self growDetailsPaneBy: delta];
+			yourself)].
 	sourceMorph hResizing: #spaceFill; vResizing: #spaceFill.
 	row addMorphBack: sourceMorph.
 	(view isKindOf: SWACodeTreemapMorph) ifTrue: [
@@ -6014,6 +6030,22 @@ SWAPane >> showsTreeButton [
 	guaranteed to be a way back even if the target view offers nothing itself."
 	self activeStructureKey ~~ #intrinsic ifTrue: [^ true].
 	^ self structureOptions size > 1
+]
+
+{
+	#category : #source,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:20'
+}
+SWAPane >> sourceFoldEdges [
+	"The splitters between details, source and covering tests, in Morph coordinates, nil where there is none: where an XR frame of the source row folds its outer panes."
+	| parts splitterAt |
+	sourceRow ifNil: [^ {nil. nil}].
+	parts := sourceRow submorphs.
+	splitterAt := [:index | (index between: 1 and: parts size) ifTrue: [
+		(parts at: index) in: [:each | (each isKindOf: SWASplitter) ifTrue: [each center x]]]].
+	^ {
+		detailsPane ifNotNil: [:box | splitterAt value: (parts indexOf: box owner) + 1].
+		coveringTestsColumn ifNotNil: [:column | splitterAt value: (parts indexOf: column) - 1]}
 ]
 
 {

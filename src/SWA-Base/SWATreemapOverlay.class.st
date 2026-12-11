@@ -125,6 +125,29 @@ SWATreemapOverlay >> colorModeOptions [
 
 {
 	#category : #events,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:54'
+}
+SWATreemapOverlay >> contextMenuFor: aNode [
+	"The context menu of a tile, built and not shown: generic items (title, zoom, go back, the mark/unmark toggle, then the Size and Color submenus, both built by the shared #sizeMenuMorph/#colorMenuMorph) plus domain items via the #addMenuItems:for: hook. The XR code shows the same menu as rows of an XR menu."
+	| menu sizeMenu colorMenu |
+	menu := MenuMorph new defaultTarget: self.
+	menu addTitle: (aNode name ifNil: ['?']).
+	"Zoom in lives here since a second click on a tile now deselects it."
+	(treemapMorph shouldLayoutChildrenOf: aNode)
+		ifTrue: [menu add: 'zoom in' target: treemapMorph selector: #zoomInto: argumentList: {aNode}].
+	menu add: 'go back' target: treemapMorph selector: #zoomOut.
+	self addMarkMenuItems: menu for: aNode.
+	menu addLine.
+	self addMenuItems: menu for: aNode.
+	sizeMenu := self sizeMenuMorph.
+	sizeMenu ifNotNil: [menu addLine. menu add: 'Size' subMenu: sizeMenu].
+	colorMenu := self colorMenuMorph.
+	colorMenu ifNotNil: [menu addLine. menu add: 'Color' subMenu: colorMenu].
+	^ menu
+]
+
+{
+	#category : #events,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:50'
 }
 SWATreemapOverlay >> doubleClickMillis [
@@ -456,28 +479,12 @@ SWATreemapOverlay >> setSizeMode: aSymbol [
 
 {
 	#category : #events,
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:16'
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:54'
 }
 SWATreemapOverlay >> showMenuFor: aNode event: evt [
-	"Show a context menu for the given node. Generic items (title, go back, the
-	mark/unmark toggle, then the Size and Color submenus, both built by the shared
-	#sizeMenuMorph/#colorMenuMorph) plus domain items via the #addMenuItems:for:
-	hook."
-	| menu sizeMenu colorMenu |
-	menu := MenuMorph new defaultTarget: self.
-	menu addTitle: (aNode name ifNil: ['?']).
-	"Zoom in lives here since a second click on a tile now deselects it."
-	(treemapMorph shouldLayoutChildrenOf: aNode)
-		ifTrue: [menu add: 'zoom in' target: treemapMorph selector: #zoomInto: argumentList: {aNode}].
-	menu add: 'go back' target: treemapMorph selector: #zoomOut.
-	self addMarkMenuItems: menu for: aNode.
-	menu addLine.
-	self addMenuItems: menu for: aNode.
-	sizeMenu := self sizeMenuMorph.
-	sizeMenu ifNotNil: [menu addLine. menu add: 'Size' subMenu: sizeMenu].
-	colorMenu := self colorMenuMorph.
-	colorMenu ifNotNil: [menu addLine. menu add: 'Color' subMenu: colorMenu].
-	self popUpMenu: menu at: (evt ifNil: [self currentHand] ifNotNil: [evt hand]) position truncated
+	self
+		popUpMenu: (self contextMenuFor: aNode)
+		at: (evt ifNil: [self currentHand] ifNotNil: [evt hand]) position truncated
 ]
 
 {
