@@ -6013,6 +6013,22 @@ SWAPane >> showsFullScreenButton [
 ]
 
 {
+	#category : #actions,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 16:56'
+}
+SWAPane >> showsMarks [
+	^ self isFlap: #marks showing: marksPanel
+]
+
+{
+	#category : #actions,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 16:56'
+}
+SWAPane >> showsSource [
+	^ self isFlap: #source showing: sourceRow
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 16:08'
 }
