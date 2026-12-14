@@ -48,7 +48,7 @@ Class {
 
 {
 	#category : #classification,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:31'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:47'
 }
 SWAOpenCodeToolCall class >> readingTools [
 	"Tools that LOOK at a named target without changing it. `squeak_list_methods`
@@ -56,7 +56,8 @@ SWAOpenCodeToolCall class >> readingTools [
 	how an agent decides what to change next, and leaving it out would make the
 	'looked at but never touched' question unanswerable."
 	^ #(#read #squeak_get_source_code #squeak_list_methods
-		#xr_get_source_code #xr_list_methods) asSet
+		#xr_get_source_code #xr_list_methods
+		#winsqueak_get_source_code #winsqueak_list_methods) asSet
 ]
 
 {
@@ -70,7 +71,7 @@ SWAOpenCodeToolCall class >> session: aSession fields: anArray [
 
 {
 	#category : #classification,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:31'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:47'
 }
 SWAOpenCodeToolCall class >> writingTools [
 	"Tools whose whole purpose is to CHANGE the target. `squeak_write_method_code`
@@ -79,7 +80,8 @@ SWAOpenCodeToolCall class >> writingTools [
 	recover by looking at the current image."
 	^ #(#edit #write #apply_patch
 		#squeak_write_method_code #squeak_write_class_code
-		#xr_write_method_code #xr_write_class_code) asSet
+		#xr_write_method_code #xr_write_class_code
+		#winsqueak_write_method_code #winsqueak_write_class_code) asSet
 ]
 
 {

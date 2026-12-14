@@ -87,6 +87,26 @@ SWAOpenCodeAccessData >> addAll: aCollection [
 ]
 
 {
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 11:35'
+}
+SWAOpenCodeAccessData >> addKey: aKey kind: aKind reads: aReadCount writes: aWriteCount lastSeconds: aSecondsOrNil [
+	"For sources that are not SWAOpenCodeToolCalls, such as the V2 server's message parts."
+	| rec |
+	rec := entries at: aKey ifAbsentPut: [
+		Dictionary new
+			at: #reads put: 0;
+			at: #writes put: 0;
+			at: #sessions put: Set new;
+			at: #first put: aSecondsOrNil;
+			at: #last put: aSecondsOrNil;
+			at: #kind put: aKind;
+			yourself].
+	rec at: #reads put: (rec at: #reads) + aReadCount.
+	rec at: #writes put: (rec at: #writes) + aWriteCount.
+]
+
+{
 	#category : #initialization,
 	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:53'
 }

@@ -1177,7 +1177,7 @@ SWATraceMorph >> scrollViewportTop [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:31'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWATraceMorph >> selectedSourceString [
 	"Show-pane content: the source of the method this span is a call of. A span has no
@@ -1191,7 +1191,7 @@ SWATraceMorph >> selectedSourceString [
 	cls ifNil: [^ ''].
 	sel := (key copyAfterLast: $>) asSymbol.
 	(cls includesSelector: sel) ifFalse: [^ ''].
-	^ (cls >> sel) getSource asString
+	^ SWAMethodInfoCache sourceOf: cls >> sel
 ]
 
 {

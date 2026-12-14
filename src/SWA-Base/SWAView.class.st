@@ -46,14 +46,54 @@ Class {
 		'zoomBar',
 		'scrollY',
 		'contentHeight',
-		'scrollThumbDragOffset'
+		'scrollThumbDragOffset',
+		'crossRefDependents',
+		'repositoryName',
+		'fromCommit',
+		'toCommit',
+		'cachedGitHistory',
+		'priorSources',
+		'reviewScope',
+		'gitChanges',
+		'lastChanges',
+		'liveRoot',
+		'snapshotRoot',
+		'rangeView',
+		'rangeViewButtons',
+		'gitStatusCache',
+		'focusMarked',
+		'focusMarkedSet',
+		'context',
+		'contextWithTests',
+		'contextComposition',
+		'rangeContext'
 	],
 	#classVars : [
+		'CrossRefGeneration',
 		'DatasetContainerTint'
 	],
 	#category : #'SWA-Base',
 	#'squeak_changestamp' : '<historical>'
 }
+
+{
+	#category : #'as yet unclassified',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:42'
+}
+SWAView class >> crossReferenceGeneration [
+	"Bumped whenever a dataset is added or dropped anywhere, so cached peer-link
+	lists know they are stale."
+
+	^ CrossRefGeneration ifNil: [CrossRefGeneration := 0]
+]
+
+{
+	#category : #'as yet unclassified',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:42'
+}
+SWAView class >> crossReferenceLinksChanged [
+	CrossRefGeneration := self crossReferenceGeneration + 1.
+]
 
 {
 	#category : #preferences,
@@ -112,8 +152,19 @@ SWAView class >> intrinsicMuteAlpha [
 ]
 
 {
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
+}
+SWAView class >> reviewHashOf: aString [
+	"The first 12 hex digits of the SHA-1 of aString, with its line endings normalised."
+	| hex |
+	hex := (SecureHashAlgorithm new hashMessage: aString asString withSqueakLineEndings) printStringBase: 16.
+	^ ((String new: 40 - hex size withAll: $0), hex) asLowercase first: 12
+]
+
+{
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 13:00'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:42'
 }
 SWAView class >> viewKindLabelFor: aSymbol [
 	"Human-readable label for a #viewKind Symbol, for the Marks details pane. Falls back
@@ -125,7 +176,7 @@ SWAView class >> viewKindLabelFor: aSymbol [
 		[#messageTallyTreemap] -> ['Message Tally (treemap)'].
 		[#messageTallyFlamegraph] -> ['Message Tally (flamegraph)'].
 		[#changeMap] -> ['Change Map'].
-		[#classDiagram] -> ['Class Diagram']
+		[#classDiagram] -> ['Class Diagram'].		[#codeBrowser] -> ['Code Browser'].		[#codeLinear] -> ['Linear Code']
 	} otherwise: [aSymbol asString capitalized]
 ]
 
@@ -165,6 +216,33 @@ SWAView >> aboutToStyle: aStyler requestor: anObject [
 ]
 
 {
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> acceptSource: aText notifying: aRequestor [
+	"Cmd+S in the Source flap."
+	^ self acceptSource: aText of: selectedNode shown: self sourceFlapText notifying: aRequestor
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> acceptSource: aText of: aNode shown: aShownText notifying: aRequestor [
+	| key |
+	(self canEditSourceOf: aNode shown: aShownText) ifFalse: [
+		self reportProblem: (self showsGitRange
+			ifTrue: ['Not saved: this is the text git has. Switch to Live image to edit.']
+			ifFalse: ['Not saved: this text is not the source of the selection.']).
+		^ false].
+	key := self save: aText asString of: aNode notifying: aRequestor.
+	key ifNil: [^ false].
+	self sourceChangedUnder: aNode parent.
+	self selectNodeForKey: key.
+	^ true
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 7/1/2026 13:26'
 }
@@ -199,8 +277,20 @@ SWAView >> activeDataset [
 ]
 
 {
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:05'
+}
+SWAView >> addCrossReferenceDependent: aView [
+	"aView colours by my data, so it has to hear when my data changes. WEAK on
+	purpose: a pane closed without deregistering must not be kept alive by me."
+
+	crossRefDependents ifNil: [crossRefDependents := WeakSet new].
+	crossRefDependents add: aView.
+]
+
+{
 	#category : #datasets,
-	#'squeak_changestamp' : 'MCPServer 7/3/2026 11:53'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:04'
 }
 SWAView >> addDataset: aSWADataset [
 	"Retain a named dataset and register ITS METRICS. Each metric gets a UNIQUE minted
@@ -213,11 +303,28 @@ SWAView >> addDataset: aSWADataset [
 	aSWADataset modeSymbol: (aSWADataset kind, '_', n printString) asSymbol.
 	base := aSWADataset kind, '_', n printString.
 	self datasets addLast: aSWADataset.
+	"A peer dataset is a live link to another view: register so it can push changes."
+	aSWADataset kind == #peer ifTrue: [
+		aSWADataset source peerView ifNotNil: [:view |
+			view addCrossReferenceDependent: self]].
 	aSWADataset metrics do: [:metric | | sym |
 		sym := (base, '_', metric id) asSymbol.
 		metric modeSymbol: sym.
 		self metricsByMode at: sym put: metric].
 	^ aSWADataset
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> addLastChange: aDictionary toReviewOf: aNode [
+	| key provenance |
+	key := self reviewKeyFor: aNode.
+	(key notNil and: [SWAMarkSet reviewed includes: key]) ifFalse: [^ self].
+	provenance := (SWAMarkSet reviewed provenanceAt: key) ifNil: [Dictionary new] ifNotNil: [:each | each copy].
+	provenance addAll: aDictionary.
+	SWAMarkSet reviewed provenanceAt: key put: provenance.
 ]
 
 {
@@ -232,6 +339,14 @@ SWAView >> adoptDatasetsFrom: anotherView [
 	anotherView datasets do: [:ds | self addDataset: ds].
 	(anotherView respondsTo: #activeDataset) ifTrue: [
 		anotherView activeDataset ifNotNil: [:ds | self selectDataset: ds]]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> allUncommittedName [
+	^ 'All repositories, uncommitted'
 ]
 
 {
@@ -273,6 +388,24 @@ SWAView >> baseColorForNode: aNode [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> baseRoot [
+	^ self unfocusedRoot
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:54'
+}
+SWAView >> branchChoices [
+	^ (self gitHistory ifNil: [#()] ifNotNil: [:history |
+		(history localBranchNames collect: [:each | each -> (each, ' (branch tip)')]),
+		(history remoteBranchNames collect: [:each | each -> (each, ' (remote branch tip)')])])
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:42'
 }
@@ -286,6 +419,40 @@ SWAView >> bumpKey: aCoverageClass dim: aBoolean [
 ]
 
 {
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> canEditSourceOf: aNode [
+	^ self canEditSourceOf: aNode shown: self sourceFlapText
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+}
+SWAView >> canEditSourceOf: aNode shown: aShownText [
+	"Only members of the image, and only while their own text is shown rather than a
+	description or a diff."
+	aNode ifNil: [^ false].
+	(self showsGitRange and: [self hasLiveChanges not]) ifTrue: [^ false].
+	((aNode isKindOf: SWACodeMethodNode) or: [aNode isKindOf: SWACodeClassNode]) ifFalse: [^ false].
+	((aNode subject isKindOf: SWASnapshotMethod) or: [aNode subject isKindOf: SWASnapshotBehavior])
+		ifTrue: [^ false].
+	^ aShownText asString = (self currentTextFor: aNode)
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAView >> canShowRangeView: aSymbol [
+	"Without a range, Changes only has nothing to show, and Full picture and Context need a selection's context."
+	(aSymbol == #changes and: [snapshotRoot isNil and: [self hasLiveChanges not]]) ifTrue: [^ false].
+	(aSymbol ~~ #live and: [snapshotRoot isNil and: [context isNil and: [self hasLiveChanges not]]]) ifTrue: [^ false].
+	^ true
+]
+
+{
 	#category : #navigation,
 	#'squeak_changestamp' : 'MCPServer 7/21/2026 14:55'
 }
@@ -294,6 +461,44 @@ SWAView >> canZoomOut [
 	has zoom history to unwind. When false, the enclosing SWAPane's Back button falls
 	through to reverting a structure morph (returning to the tree we came from)."
 	^ history notNil and: [history notEmpty]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
+}
+SWAView >> centreContextOnMarks [
+	"Every marked place and its direct context in one picture: mark what a document is
+	about, then show it."
+	| marks keys |
+	marks := SWAMarkSet default keys select: [:each | SWASelectionContext canAnchorOn: each].
+	marks isEmpty ifTrue: [^ self reportProblem: 'mark a class, method or instance variable first'].
+	keys := OrderedCollection new.
+	marks do: [:mark |
+		(SWASelectionContext withMembers: mark) do: [:each |
+			(keys includes: each) ifFalse: [keys add: each]]].
+	self
+		computeContextOn: keys
+		named: marks size printString, (marks size = 1 ifTrue: [' mark'] ifFalse: [' marks'])
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> changeLabel: aString for: aNode [
+	"aString in the colour of aNode's change on a shown range: struck out when removed,
+	italic once signed off."
+	| text kind reviewed |
+	text := aString asText.
+	self showsGitRange ifFalse: [^ text].
+	kind := self gitStatusOf: aNode.
+	kind ifNil: [^ text].
+	reviewed := self isReviewedChange: aNode.
+	text addAttribute: (TextColor color: (self colorForChange: kind reviewed: reviewed)).
+	(self gitKindOf: aNode) == #removed ifTrue: [text addAttribute: TextEmphasis struckOut].
+	reviewed ifTrue: [text addAttribute: TextEmphasis italic].
+	^ text
 ]
 
 {
@@ -317,18 +522,98 @@ SWAView >> clearTestFilters [
 ]
 
 {
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAView >> codeChanged [
+	self rebuildKeyIndex.
+	self flushCache.
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> codeRunInfoString [
+	| mode range shown |
+	mode := self rangeView
+		caseOf: {[#changes] -> [', changes only']. [#context] -> [', context']. [#full] -> [', full picture']}
+		otherwise: [''].
+	range := self showsGitRange
+		ifTrue: [self gitRangeLabel, mode]
+		ifFalse: ['live image', mode].
+	shown := self shownContext ifNil: [^ range].
+	^ shown label, ' -- ', range
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> codeSelectionInfoString [
+	| status |
+	selectedNode ifNil: [^ ''].
+	status := (self showsGitRange and: [(self gitStatusOf: selectedNode) notNil])
+		ifTrue: ['   ', (self gitStatusOf: selectedNode),
+			((self isReviewedChange: selectedNode) ifTrue: [', signed off'] ifFalse: [''])]
+		ifFalse: [''].
+	^ selectedNode kind asString, ': ', selectedNode name,
+		'   ', selectedNode loc printString, ' LOC', status,
+		(self lastChangeInfoFor: selectedNode)
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> codeViewKey [
+	"#codeMap or #classDiagram for the two views the pane switches between, else nil."
+	^ nil
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> colorForChange: aKind reviewed: aBoolean [
+	"The Code Map's change colours, darkened for a light background. Signed-off
+	changes fade."
+	| tint |
+	tint := aKind caseOf: {
+		[#added] -> [Color h: 120 s: 0.8 v: 0.55].
+		[#modified] -> [Color h: 30 s: 0.9 v: 0.85].
+		[#removed] -> [Color h: 0 s: 0.8 v: 0.75] }.
+	^ aBoolean
+		ifTrue: [tint alphaMixed: 0.4 with: Color gray]
+		ifFalse: [tint]
+]
+
+{
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 7/3/2026 14:04'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
 }
 SWAView >> colorForNode: aNode [
-	"Tile color, with the name-SEARCH overlay applied last: compute the intrinsic color
-	(metric / coverage / highlight compositing -- see #intrinsicColorForNode:) then, if
-	a name-search is running and aNode is neither a match nor an ancestor of one, DIM it
-	toward near-black so the matching tiles (and the path down to them) stand out."
-	| base |
+	"Tile colour, then the layers on top: an active name search and the focus on marked
+	nodes dim, a context grays. Its classes and their method categories are a step
+	lighter than the rest of the picture, its members another. With nothing coloured by
+	git, the rest goes plain gray, so a context reads the same in the image as next to
+	changes: the selection in colour, the context light, the rest dark."
+	| base role |
 	base := self intrinsicColorForNode: aNode.
 	(self isSearchDimmed: aNode)
 		ifTrue: [^ base alphaMixed: 0.16 with: (Color gray: 0.1)].
+	(self isFocusDimmed: aNode)
+		ifTrue: [^ base alphaMixed: 0.22 with: (Color gray: 0.1)].
+	role := self contextRoleOf: aNode.
+	role == #context ifTrue: [
+		^ (#(#class #category) includes: aNode kind)
+			ifTrue: [Color gray: 0.45]
+			ifFalse: [(self hasRenderedChildren: aNode) ifTrue: [Color gray: 0.45] ifFalse: [Color gray: 0.62]]].
+	(role isNil
+		and: [self shownContext notNil
+		and: [self showsGitRange not
+		and: [(#(#root #package) includes: aNode kind) not]]])
+			ifTrue: [^ Color gray: 0.3].
 	^ base
 ]
 
@@ -386,14 +671,74 @@ SWAView >> colorModeOptions [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:03'
+}
+SWAView >> commitLabelFor: aCommitName [
+	"'aae5930  the subject line', short enough to sit in a field."
+	| repoHistory commit |
+	aCommitName ifNil: [^ ''].
+	repoHistory := self gitHistory.
+	repoHistory ifNil: [^ aCommitName].
+	commit := repoHistory commitNamed: aCommitName.
+	commit ifNil: [^ aCommitName].
+	^ aCommitName, '  ', ((repoHistory summaryOf: commit) truncateWithElipsisTo: 30)
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
+}
+SWAView >> computeContextOn: aKeyOrKeys [
+	self computeContextOn: aKeyOrKeys named: nil
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
+}
+SWAView >> computeContextOn: aKeyOrKeys named: aStringOrNil [
+	| newContext |
+	newContext := self newContextOn: (aKeyOrKeys isString ifTrue: [{aKeyOrKeys}] ifFalse: [aKeyOrKeys]).
+	newContext anchorName: aStringOrNil.
+	Cursor wait showWhile: [newContext compute].
+	self showContext: newContext
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> computeGitStateOf: aNode [
+	| kinds reviewed |
+	kinds := Set new.
+	reviewed := true.
+	(self gitKindOf: aNode) ifNotNil: [:kind |
+		kinds add: kind.
+		(self isNodeReviewed: aNode) ifFalse: [reviewed := false]].
+	aNode children ifNotNil: [:kids |
+		kids do: [:each |
+			(self gitStateOf: each) ifNotNil: [:state |
+				kinds add: state first.
+				state second ifFalse: [reviewed := false]]]].
+	kinds isEmpty ifTrue: [^ nil].
+	^ { #(#modified #added #removed) detect: [:each | kinds includes: each]. reviewed }
+]
+
+{
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 8/6/2026 11:24'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:40'
 }
 SWAView >> containerColorFor: aNode metric: aMetric [
 	"Tint for a tile that has child tiles drawn inside it, under the class-wide
 	#datasetContainerTint setting. Answers nil to mean 'the metric says nothing',
 	which the caller turns into the neutral base."
 	| mode |
+	"A container with its OWN value in the dataset is DATA, not context: the tint
+	modes exist to keep a ROLLUP from burying the children, and a class the dataset
+	names directly would otherwise be the one tile that never lights up."
+	(aMetric rawValueForKey: aNode crossRefKey)
+		ifNotNil: [^ aMetric colorForNode: aNode].
 	mode := self class datasetContainerTint.
 	mode == #full ifTrue: [^ aMetric colorForNode: aNode].
 	mode == #none ifTrue: [
@@ -414,6 +759,153 @@ SWAView >> contentHeight [
 	"Total height of the scrollable content in content coordinates, or nil for a view
 	that does not scroll. Set by #ensureLayout in the views that do."
 	^ contentHeight
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> context [
+	^ context
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:10'
+}
+SWAView >> contextChanged [
+	self contextViewChanged.
+	self updateWindowLabel.
+	navPanel ifNotNil: [:panel | panel updateContextButtons; refresh]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> contextColorFor: aNode [
+	"Gray for the context; nil for what is selected or changed, which keeps the colour
+	the view gives it, and for anything outside. How the context is related, the class
+	diagram's arrows say."
+	^ (self contextRoleOf: aNode) == #context ifTrue: [Color gray: 0.62] ifFalse: [nil]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:33'
+}
+SWAView >> contextColorForRole: aRole distance: anInteger [
+	"Orange the selection, blue what reaches it, green what it reaches; pale, and paler
+	further out, so the colour mode underneath still reads."
+	aRole == #anchor ifTrue: [^ Color h: 30 s: 0.55 v: 0.95].
+	^ Color
+		h: (aRole == #caller ifTrue: [210] ifFalse: [130])
+		s: (#(0.45 0.3 0.2) at: (anInteger min: 3))
+		v: 0.85
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> contextComposition [
+	"Holders are only found among analysed classes: those of the full picture."
+	| root classes |
+	root := self contextScopeRoot ifNil: [^ nil].
+	(contextComposition notNil and: [contextComposition key == root]) ifTrue: [^ contextComposition value].
+	classes := (self contextScope collect: [:name | Smalltalk classNamed: name])
+		select: [:each | each notNil and: [each isBehavior]].
+	contextComposition := root -> (classes size <= 1000
+		ifTrue: [SWACompositionData fromClasses: classes named: 'context']
+		ifFalse: [nil]).
+	^ contextComposition value
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:35'
+}
+SWAView >> contextIncludes: aNode in: aSelectionContext [
+	aNode kind == #class ifTrue: [^ aSelectionContext includesClassNamed: aNode crossRefKey].
+	(#(#root #package #category) includes: aNode kind) ifTrue: [
+		^ (aNode children ifNil: [#()]) anySatisfy: [:each | self contextIncludes: each in: aSelectionContext]].
+	^ aSelectionContext showsMember: aNode crossRefKey
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> contextRoleOf: aNode [
+	"#anchor for what is selected or changed, members of an anchor's class included;
+	#context for the rest of the context; nil outside it. A category goes with its class."
+	| shown key role |
+	shown := self shownContext ifNil: [^ nil].
+	aNode kind == #category ifTrue: [^ aNode parent ifNotNil: [:class | self contextRoleOf: class]].
+	key := aNode crossRefKey ifNil: [^ nil].
+	role := (aNode isKindOf: SWACodeClassNode)
+		ifTrue: [(shown classRoleAt: key) ifNotNil: [:each | each key]]
+		ifFalse: [(shown roleAt: key) ifNil: [
+			(shown isAnchorClass: (shown classNameOfKey: key)) ifTrue: [#anchor] ifFalse: [nil]]].
+	role ifNil: [^ nil].
+	^ role == #anchor ifTrue: [#anchor] ifFalse: [#context]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> contextScope [
+	"The class names of the full picture; packages are walked, classes not opened."
+	| names visit |
+	names := Set new.
+	visit := nil.
+	visit := [:node |
+		node kind == #class
+			ifTrue: [names add: node crossRefKey]
+			ifFalse: [(#(#root #package) includes: node kind)
+				ifTrue: [(node children ifNil: [#()]) do: [:each | visit value: each]]]].
+	self contextScopeRoot ifNotNil: [:root | visit value: root].
+	^ names
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> contextScopeRoot [
+	"The full picture: the repository's tree in a range, else the packages shown."
+	(gitChanges notNil and: [snapshotRoot notNil and: [self rangeView ~~ #live]])
+		ifTrue: [^ snapshotRoot].
+	(self isLiveCodeRoot: self unfocusedRoot) ifTrue: [^ self unfocusedRoot].
+	^ liveRoot ifNil: [self unfocusedRoot]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:13'
+}
+SWAView >> contextSettingsChanged [
+	rangeContext := nil.
+	context ifNotNil: [^ self computeContextOn: context anchorKeys].
+	self rangeView == #context ifTrue: [self installRoot: (self rootForRangeView: #context)].
+	self contextChanged
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:10'
+}
+SWAView >> contextViewChanged [
+	self rangeViewChanged
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> contextWithTests [
+	^ contextWithTests == true
 ]
 
 {
@@ -528,17 +1020,150 @@ SWAView >> coveringTestFilter [
 
 {
 	#category : #'cross-ref',
-	#'squeak_changestamp' : 'MCPServer 6/23/2026 17:48'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:06'
+}
+SWAView >> crossReferenceDependents [
+	"The registered views still on screen. A closed pane that failed to deregister
+	drops out here rather than being notified."
+
+	| live |
+	live := OrderedCollection new.
+	crossRefDependents ifNil: [^ live].
+	"A WeakSet slot reads as nil once its view is collected, so test for that before
+	asking anything of it."
+	crossRefDependents do: [:view |
+		(view notNil and: [view world notNil]) ifTrue: [live add: view]].
+	^ live
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:36'
 }
 SWAView >> crossReferenceFrom: aPeerView [
 	"Highlight our tiles that also appear in aPeerView, weighting each by the peer
-	node's totalSize (samples / bytes / loc). Pass nil to clear."
+	node's totalSize (samples / bytes / loc). Pass nil to clear. Asks the peer what it
+	shows rather than reading its key index: a view may hold context nodes it does not
+	draw (see SWAClassDiagram>>peerWeightForKey:)."
 	| weights |
 	aPeerView ifNil: [^ self highlightWeights: nil].
 	weights := Dictionary new.
-	aPeerView keyIndex keysAndValuesDo: [:k :node |
-		weights at: k put: node totalSize].
+	aPeerView peerWeightKeys do: [:key |
+		(aPeerView peerWeightForKey: key) ifNotNil: [:w | weights at: key put: w]].
 	self highlightWeights: weights
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:04'
+}
+SWAView >> crossReferenceLinkedViews [
+	"Views joined to me by a #peer dataset, in EITHER direction: the data flows one
+	way, but two tools showing the same code should share a selection both ways."
+
+	| linked |
+	linked := OrderedCollection withAll: self crossReferenceDependents.
+	self crossReferenceSources do: [:view |
+		(linked includes: view) ifFalse: [linked add: view]].
+	^ linked
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:05'
+}
+SWAView >> crossReferenceSources [
+	"The views MY #peer datasets read. Known from the datasets themselves, so this
+	direction needs no registry and no search."
+
+	| sources |
+	sources := OrderedCollection new.
+	self datasets do: [:ds |
+		ds kind == #peer ifTrue: [
+			ds source peerView ifNotNil: [:view |
+				(view world notNil and: [(sources includes: view) not])
+					ifTrue: [sources add: view]]]].
+	^ sources
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWAView >> currentFocus [
+	"The zoom position as #focusForNode: answers it."
+	^ nil
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:41'
+}
+SWAView >> currentTextFor: aNode [
+	"What aNode reads as at the To end. A class reads as its definition, in the form
+	its prior source is kept in."
+	(aNode isKindOf: SWACodeClassNode) ifTrue: [^ self definitionTextOf: aNode theClass].
+	^ aNode sourceString asString
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> dataPanelExtrasFor: aPane [
+	"Further controls a view adds to its Data flap, after the range fields."
+	^ #()
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> dataPanelFor: aPane [
+	"The Data flap's contents: the commit range this view is a picture of. Each
+	field is typeable as well as pickable -- a hash under review is usually pasted
+	from a mail or a pull request, not one of the recent ones -- and each shows the
+	commit's subject line, so the range reads as what it is rather than as two hashes.
+
+	From also takes PARENT: with that set, stepping To down the log walks the history
+	one commit at a time. Accepting any field re-diffs (see #reloadFromGit); Reload
+	re-runs the same range, for after a commit.
+
+	Wraps like the header bar, so a narrow pane stacks the fields instead of
+	overflowing its window."
+	| row reload uncommitted |
+	row := Morph new
+		color: Color transparent;
+		layoutPolicy: TableLayout new;
+		listDirection: #leftToRight;
+		wrapDirection: #topToBottom;
+		cellPositioning: #leftCenter;
+		cellInset: 8;
+		hResizing: #spaceFill;
+		vResizing: #shrinkWrap;
+		yourself.
+	reload := (aPane buttonLabelled: 'Reload' action: #reloadFromGit)
+		target: self;
+		yourself.
+	reload setBalloonText: 'Diff this range again, picking up new commits'.
+	uncommitted := (aPane buttonLabelled: 'Uncommitted' action: #loadAllUncommitted)
+		target: self;
+		yourself.
+	uncommitted setBalloonText: 'What is not committed yet, in every repository'.
+	row
+		addMorphBack: (SWAComboFieldMorph new
+			on: self get: #repositoryName set: #repositoryName:
+			choices: #repositoryChoices label: 'Repository' width: 170);
+		addMorphBack: (SWAComboFieldMorph new
+			on: self get: #fromCommitLabel set: #fromCommit:
+			choices: #fromCommitChoices label: 'From' width: 210);
+		addMorphBack: (SWAComboFieldMorph new
+			on: self get: #toCommitLabel set: #toCommit:
+			choices: #toCommitChoices label: 'To' width: 210);
+		addMorphBack: reload;
+		addMorphBack: uncommitted.
+	(self dataPanelExtrasFor: aPane) do: [:each | row addMorphBack: each].
+	^ row
 ]
 
 {
@@ -576,6 +1201,19 @@ SWAView >> deactivateCoverageProvenance [
 	coveringTestFilter := nil.
 	self flushCacheKeepingSelection.
 	self changed
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> definitionTextOf: aClass [
+	"Monticello's form for live classes too, so a class reviewed in the image and in
+	git hashes the same."
+	^ [(aClass isKindOf: SWASnapshotBehavior)
+		ifTrue: [aClass definition definitionString]
+		ifFalse: [aClass asClassDefinition definitionString]]
+			on: Error do: [:e | '']
 ]
 
 {
@@ -668,6 +1306,20 @@ SWAView >> ensureZoomBar [
 ]
 
 {
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:41'
+}
+SWAView >> equivalentOf: aNode [
+	"The node standing for aNode in the current tree, else for its nearest ancestor."
+	| node |
+	node := aNode.
+	[node notNil] whileTrue: [
+		(self nodeEquivalentTo: node) ifNotNil: [:found | ^ found].
+		node := node parent].
+	^ nil
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:51'
 }
@@ -702,13 +1354,298 @@ SWAView >> filterToTestKey: aTestOrClassKey [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> filteringContext [
+	"The context that decides what is shown at all: only in the context view."
+	self rangeView == #context ifFalse: [^ nil].
+	^ context ifNil: [self rangeContext]
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:27'
+}
+SWAView >> flushCache [
+	"Drop only the rendered pixels -- whatever layout the view keeps survives."
+
+	cachedForm := nil.
+	self changed.
+]
+
+{
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 09:57'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:08'
 }
 SWAView >> flushMarksCache [
-	"Drop the cached set of marked nodes so it is rebuilt from the global mark set
-	on next draw. Called when the shared SWAMarkSet changes."
-	markedNodesCache := nil
+
+	markedNodesCache := nil.
+	focusMarkedSet := nil.
+	self focusMarked ifTrue: [self flushCache].
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWAView >> focusForNode: aNode [
+	"Where aNode is, in terms both code views understand whatever tree they hold: a
+	system category or a class, by name. nil for the whole tree."
+	aNode ifNil: [^ nil].
+	(aNode isKindOf: SWACodeSubpackageNode) ifTrue: [^ #category -> aNode fullCategory].
+	(aNode isKindOf: SWACodePackageNode) ifTrue: [^ #category -> aNode subject systemCategoryPrefix asString].
+	((aNode respondsTo: #classNode) and: [aNode classNode notNil])
+		ifTrue: [^ #class -> aNode classNode name].
+	^ nil
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:08'
+}
+SWAView >> focusMarked [
+
+	^ focusMarked == true
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:08'
+}
+SWAView >> focusMarkedSet [
+	"The most specific marks win: a marked class lights its members only when none of
+	them is marked itself."
+
+	| hasMarkedBelow |
+	focusMarkedSet ifNotNil: [^ focusMarkedSet].
+	focusMarkedSet := IdentitySet new.
+	hasMarkedBelow := IdentitySet new.
+	self markedNodes do: [:each | | ancestor |
+		ancestor := each parent.
+		[ancestor notNil and: [(hasMarkedBelow includes: ancestor) not]] whileTrue: [
+			hasMarkedBelow add: ancestor.
+			ancestor := ancestor parent]].
+	self markedNodes do: [:each | | node |
+		node := each.
+		[node notNil] whileTrue: [
+			focusMarkedSet add: node.
+			node := node parent].
+		(hasMarkedBelow includes: each) ifFalse: [
+			each withAllChildrenDo: [:child | focusMarkedSet add: child]]].
+	^ focusMarkedSet
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWAView >> focusOn: aFocus [
+]
+
+{
+	#category : #datasets,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> forgetDataset: aDataset [
+	self datasets remove: aDataset ifAbsent: [^ self].
+	aDataset metrics do: [:metric | self metricsByMode removeKey: metric modeSymbol ifAbsent: []].
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> fromCommit [
+	^ fromCommit
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> fromCommit: aString [
+	| value |
+	value := self normalizeCommitInput: aString.
+	value = fromCommit ifTrue: [^ self].
+	self tryRange: [fromCommit := value]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:03'
+}
+SWAView >> fromCommitChoices [
+	"PARENT leads the list: with From on PARENT, stepping To down the log shows what
+	each commit changed, one at a time. The branches let a range span two of them;
+	any other commit can be typed as a hash."
+	^ (OrderedCollection with: 'PARENT' -> 'PARENT (just what To changed)'),
+		self branchChoices, self recentCommits
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> fromCommitLabel [
+	"What the From field shows: the keyword as chosen, or the commit's subject line so
+	the field says what it points at rather than just where."
+	self isParentFrom ifTrue: [^ 'PARENT'].
+	^ self commitLabelFor: fromCommit
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> gitChanges [
+	^ gitChanges
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 18:05'
+}
+SWAView >> gitDiffFor: aNode [
+	"aNode's change over the loaded range as a styled diff, or nil when there is nothing
+	it was changed from. Definitions and comments are diffed word by word, so a renamed
+	instance variable shows as one word, not as two whole lines."
+	| prior current builder |
+	prior := self priorSourceFor: aNode.
+	prior ifNil: [^ nil].
+	current := (self gitKindAt: aNode crossRefKey) == #removed
+		ifTrue: ['']
+		ifFalse: [self currentTextFor: aNode].
+	builder := ((aNode isKindOf: SWACodeClassNode) or: [aNode isKindOf: SWACodeCommentNode])
+		ifTrue: [ClassDiffBuilder]
+		ifFalse: [TextDiffBuilder].
+	^ [builder
+		buildDisplayPatchFrom: prior
+		to: current
+		inClass: (self styleClassForDiffOf: aNode)
+		prettyDiffs: false]
+			on: Error do: [:e | nil]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> gitDiffForSelection [
+	^ self gitDiffFor: selectedNode
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> gitHistory [
+	"A history on the named repository, or nil when there is no such working copy.
+	Kept across calls: it holds the walked commit list, which a fresh history per
+	call would throw away."
+	repositoryName isNil ifTrue: [^ nil].
+	(cachedGitHistory notNil
+		and: [([cachedGitHistory workingCopy name] on: Error do: [:e | nil]) = repositoryName])
+		ifTrue: [^ cachedGitHistory].
+	^ cachedGitHistory := [SWAGitHistory onWorkingCopyNamed: repositoryName]
+		on: Error do: [:e | nil]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:06'
+}
+SWAView >> gitKindAt: aKey [
+	gitChanges ifNil: [^ nil].
+	^ (gitChanges at: #kinds) at: aKey ifAbsent: [nil]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> gitKindOf: aNode [
+	"#added or #modified for a member the range changed. A class counts as modified
+	when only its definition changed."
+	| key |
+	gitChanges ifNil: [^ nil].
+	key := aNode crossRefKey.
+	key ifNil: [^ nil].
+	^ (gitChanges at: #kinds) at: key ifAbsent: [
+		(aNode kind == #class and: [(gitChanges at: #marks) includes: key])
+			ifTrue: [#modified]
+			ifFalse: [nil]]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> gitRangeLabel [
+	"'mysqueak aae5930..a1f8091' -- names the range for the window title and, more
+	importantly, for the review marks: a sign-off is only meaningful together with the
+	version it was given to, so both ends are the RESOLVED hashes. PARENT and HEAD
+	would each mean something different tomorrow."
+	| from to |
+	repositoryName ifNil: [^ self viewKindLabel].
+	from := self resolvedFromCommit.
+	from ifNil: [^ repositoryName].
+	to := self resolvedToCommit ifNil: ['HEAD'].
+	^ repositoryName, ' ',
+		(from first: (from size min: 7)), '..', (to first: (to size min: 7))
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:44'
+}
+SWAView >> gitRangePackageNames [
+	"The packages a range is loaded for, nil for all code packages of the repository."
+	^ liveRoot ifNotNil: [:root | root packageNames asArray]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> gitRangeState [
+	^ { repositoryName. fromCommit. toCommit. gitChanges. priorSources. reviewScope }
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> gitRangeState: anArray [
+	repositoryName := anArray first.
+	fromCommit := anArray second.
+	toCommit := anArray third.
+	gitChanges := anArray fourth.
+	priorSources := anArray fifth.
+	reviewScope := anArray sixth.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> gitStateOf: aNode [
+	"{ kind. allReviewed } rolled up over the subtree, nil when nothing in it changed.
+	The kind is #modified over #added over #removed."
+	gitChanges ifNil: [^ nil].
+	gitStatusCache ifNil: [gitStatusCache := IdentityDictionary new].
+	^ gitStatusCache
+		at: aNode
+		ifAbsent: [gitStatusCache at: aNode put: (self computeGitStateOf: aNode)]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> gitStatusOf: aNode [
+	"#added, #modified or #removed, rolled up; nil when nothing in the subtree changed."
+	^ (self gitStateOf: aNode) ifNotNil: [:state | state first]
 ]
 
 {
@@ -780,6 +1717,24 @@ SWAView >> handlesMouseWheel: evt [
 ]
 
 {
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+}
+SWAView >> hasLiveChanges [
+	"Changes of the live image, such as an OpenCode session's, rather than a range loaded from git: there is no tree of their own, so all range views draw the image."
+	^ gitChanges notNil and: [(gitChanges at: #snapshot ifAbsent: [nil]) isNil]
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAView >> hasRangeViews [
+	"Whether the view offers Full picture / Changes only / Live image."
+	^ false
+]
+
+{
 	#category : #rendering,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 11:30'
 }
@@ -788,6 +1743,16 @@ SWAView >> hasRenderedChildren: aNode [
 	cannot answer say false, which keeps the historical 'tint every node' behaviour.
 	SWATreemapMorph overrides with the real answer (see #computeLayout)."
 	^ false
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:03'
+}
+SWAView >> hashOf: aCommitName [
+	"The short hash of a branch or hash prefix, on any branch; nil when it names none."
+	^ (self gitHistory ifNotNil: [:history | history commitNamed: aCommitName])
+		ifNotNil: [:commit | [commit hexHash first: 7] on: Error do: [:e | nil]]
 ]
 
 {
@@ -873,6 +1838,35 @@ SWAView >> highlightWeights: aDictionaryOrNil [
 ]
 
 {
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> installRoot: aRootNode [
+	aRootNode == rootNode ifTrue: [^ self].
+	self setRoot: aRootNode.
+	navPanel ifNotNil: [:panel | panel refresh].
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 18:02'
+}
+SWAView >> intensityColorFor: aValue max: aMax [
+	"GitHub-style single-hue intensity ramp: a dark empty cell, then four steps of
+	green. Log-normalised against aMax, because these counts are heavily skewed.
+
+	Lives here rather than on SWATemporalView because SWAOpenCodeTreemapMorph's
+	#writes and #reads colour modes also send it -- and did not inherit it, so both
+	modes raised doesNotUnderstand: on every draw."
+	| t |
+	aValue <= 0 ifTrue: [^ Color gray: 0.17].
+	t := aMax <= 1
+		ifTrue: [1.0]
+		ifFalse: [(((aValue max: 1) ln / aMax ln) min: 1.0) max: 0.0].
+	^ Color h: 135 s: 0.35 + (t * 0.45) v: 0.32 + (t * 0.58)
+]
+
+{
 	#category : #rendering,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 11:32'
 }
@@ -936,6 +1930,35 @@ SWAView >> intrinsicColorMode [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> isAllUncommitted [
+	^ repositoryName = self allUncommittedName
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> isContextHidden: aNode [
+	"A container is shown when something in it is: the context filters the full
+	picture, it does not rebuild it."
+	| shown |
+	shown := self filteringContext ifNil: [^ false].
+	^ (self contextIncludes: aNode in: shown) not
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> isCurrentTo [
+	"Whether the To end is the image rather than a commit."
+	^ toCommit = 'CURRENT'
+]
+
+{
 	#category : #scrolling,
 	#'squeak_changestamp' : 'MCPServer 8/5/2026 19:24'
 }
@@ -966,11 +1989,77 @@ SWAView >> isFilteredOut: aNode [
 
 {
 	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:08'
+}
+SWAView >> isFocusDimmed: aNode [
+
+	self focusMarked ifFalse: [^ false].
+	^ (self focusMarkedSet includes: aNode) not
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> isLiveCodeRoot: aNode [
+	^ (aNode isKindOf: SWACodeRootNode)
+		and: [(aNode isKindOf: SWACodeSnapshotRootNode) not
+		and: [(aNode isKindOf: SWACodeMarkSetRootNode) not]]
+]
+
+{
+	#category : #marks,
 	#'squeak_changestamp' : 'MCPServer 7/16/2026 09:57'
 }
 SWAView >> isNodeMarked: aNode [
 	"Is aNode currently marked in the global mark set?"
 	^ aNode notNil and: [SWAMarkSet default includes: aNode markKey]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> isNodeReviewed: aNode [
+	| key |
+	key := self reviewKeyFor: aNode.
+	key ifNil: [^ false].
+	^ SWAMarkSet reviewed includes: key
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:41'
+}
+SWAView >> isPackageNode: aNode [
+	^ (aNode isKindOf: SWACodePackageNode) or: [aNode isKindOf: SWACodeSubpackageNode]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> isParentFrom [
+	"Whether the From end is the symbolic PARENT rather than a hash."
+	^ fromCommit notNil and: [fromCommit asUppercase = 'PARENT']
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
+}
+SWAView >> isReviewKey: aCharacter event: anEvent [
+	^ aCharacter = $r
+		and: [(anEvent commandKeyPressed or: [anEvent controlKeyPressed]) not]
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> isReviewedChange: aNode [
+	"Whether every change at or under aNode is signed off."
+	^ (self gitStateOf: aNode) ifNil: [false] ifNotNil: [:state | state second]
 ]
 
 {
@@ -1021,11 +2110,11 @@ SWAView >> keyIndex [
 
 {
 	#category : #'event handling',
-	#'squeak_changestamp' : 'MCPServer 7/3/2026 14:18'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
 }
 SWAView >> keyStroke: evt [
-	"Ctrl+F (Cmd+F on Mac) focuses the header search field; everything else is ignored
-	(the map has no other typed input). Ctrl+F may arrive either as the letter $f with
+	"Ctrl+F (Cmd+F on Mac) focuses the header search field, r toggles the selection's
+	review sign-off. Ctrl+F may arrive either as the letter $f with
 	the control/command modifier set, or -- on some platforms -- as control-code 6."
 	| isFindKey |
 	isFindKey := (evt keyValue = 6)
@@ -1034,7 +2123,87 @@ SWAView >> keyStroke: evt [
 	isFindKey ifTrue: [
 		navPanel ifNotNil: [navPanel focusSearchField: evt].
 		^ self].
+	((self isReviewKey: evt keyCharacter event: evt) and: [selectedNode notNil])
+		ifTrue: [^ self toggleReviewedUnder: selectedNode].
 	^ super keyStroke: evt
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> lastChangeInfoFor: aNode [
+	"For the selection's info line."
+	(self gitKindAt: (aNode markKey ifNil: [^ ''])) ifNil: [^ ''].
+	^ (self lastChangeOf: aNode)
+		ifNil: [(self lastChanges at: aNode markKey ifAbsent: [nil]) == #pending
+			ifTrue: ['   last change: looking...']
+			ifFalse: ['']]
+		ifNotNil: [:info |
+			'   last change ', (info at: 'lastChangeCommit'), ' ', (info at: 'lastChangeDate'),
+				' ', (info at: 'lastChangeAuthor'), ': ', (info at: 'lastChangeSummary')]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 16:26'
+}
+SWAView >> lastChangeOf: aNode [
+	"The last-change info of a changed member: a Dictionary once known, nil while it
+	is being looked for or when there is none. The first ask starts the search in the
+	background; finding it repaints, and adds it to a sign-off made in the meantime.
+	Changes of the live image have no history to search."
+	| key snapshot path to |
+	key := aNode markKey ifNil: [^ nil].
+	(self gitKindAt: key) ifNil: [^ nil].
+	(self lastChanges at: key ifAbsent: [nil]) ifNotNil: [:known |
+		^ known == #none | (known == #pending) ifTrue: [nil] ifFalse: [known]].
+	snapshot := (gitChanges at: #snapshot ifAbsent: [nil]) ifNil: [^ nil].
+	path := snapshot classFilePathFor: key.
+	to := self gitHistory ifNotNil: [:history | history commitNamed: self resolvedToCommit].
+	(path isNil or: [to isNil]) ifTrue: [^ nil].
+	self lastChanges at: key put: #pending.
+	[ | history info |
+	  history := self gitHistory.
+	  info := [(history lastChangeOfMember: key inFile: path from: to)
+			ifNotNil: [:commit | history changeInfoOf: commit]]
+		on: Error do: [:e | nil].
+	  WorldState addDeferredUIMessage: [
+		self lastChanges at: key put: (info ifNil: [#none]).
+		info ifNotNil: [self addLastChange: info toReviewOf: aNode].
+		navPanel ifNotNil: [:panel | panel refresh]] ]
+		forkAt: Processor userBackgroundPriority.
+	^ nil
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> lastChanges [
+	^ lastChanges ifNil: [lastChanges := Dictionary new]
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:17'
+}
+SWAView >> layoutProgress: aBlockOrNil [
+	"SWAPane>>rebuildCodeMap sends this to whatever view it wraps, and the Tree button
+	can put any view there, so the default has to exist. Only the treemap lays out
+	tile by tile and has progress to report."
+	^ self
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> leaveContext [
+	context ifNil: [^ self].
+	context := nil.
+	(gitChanges isNil and: [self rangeView ~~ #live]) ifTrue: [self rangeView: #live].
+	self contextChanged
 ]
 
 {
@@ -1047,6 +2216,64 @@ SWAView >> leavesUnder: aNode do: aBlock [
 	aNode children isEmpty
 		ifTrue: [aBlock value: aNode]
 		ifFalse: [aNode children do: [:c | self leavesUnder: c do: aBlock]]
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> liveRoot [
+	^ liveRoot
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:59'
+}
+SWAView >> loadAllUncommitted [
+	SWAUncommittedChangesSearch new
+		whenDone: [:changes | self showAllUncommitted: changes];
+		start: SWAGitHistory workingCopies.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWAView >> loadGitRange [
+	"Load the range and hand it to #showGitChanges:. Answers whether it loaded.
+
+	Works on the RESOLVED ends: the fields may say PARENT or HEAD, which are positions
+	rather than commits, and a review sign-off has to name the commit it was given to.
+	An end that will not resolve is REPORTED -- answering false quietly would look
+	exactly like a range that changed nothing."
+	| from to result |
+	self isAllUncommitted ifTrue: [
+		self loadAllUncommitted.
+		^ true].
+	(repositoryName isNil or: [fromCommit isNil]) ifTrue: [^ false].
+	to := self resolvedToCommit.
+	from := self resolvedFromCommit.
+	(toCommit notNil and: [to isNil]) ifTrue: [
+		self reportProblem: 'no commit or branch ', toCommit, ' in ', repositoryName.
+		^ false].
+	from ifNil: [
+		self reportProblem: (self isParentFrom
+			ifTrue: ['no commit starting ', (toCommit ifNil: ['HEAD']), ' to take the parent of']
+			ifFalse: ['no commit or branch ', fromCommit, ' in ', repositoryName]).
+		^ false].
+	result := [(SWACodeSnapshot
+			repository: repositoryName from: from to: to packages: self gitRangePackageNames) changes]
+		on: Error
+		do: [:e | self reportProblem: e messageText. nil].
+	result ifNil: [^ false].
+	gitChanges := result.
+	lastChanges := nil.
+	self priorSources: (result at: #priorSources).
+	self reviewScope: self gitRangeLabel.
+	self showGitChanges: result.
+	self reportReviewedChanges.
+	^ true
 ]
 
 {
@@ -1173,6 +2400,148 @@ SWAView >> navPanel: aSWAPane [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:35'
+}
+SWAView >> newContextOn: aCollectionOfKeys [
+	"One hop: a neighbour is directly related to what is selected or changed, so it can
+	be drawn with the arrow that says how."
+	^ (SWASelectionContext onAll: aCollectionOfKeys hops: 1 includesTests: self contextWithTests)
+		scope: self contextScope;
+		composition: self contextComposition;
+		yourself
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:41'
+}
+SWAView >> nodeEquivalentTo: aNode [
+	aNode crossRefKey ifNotNil: [:key | ^ self keyIndex at: key ifAbsent: [nil]].
+	(aNode isKindOf: SWACodeCategoryNode) ifTrue: [
+		^ (self nodeEquivalentTo: aNode parent) ifNotNil: [:classNode |
+			classNode children
+				detect: [:each | (each isKindOf: SWACodeCategoryNode) and: [each name = aNode name]]
+				ifNone: [nil]]].
+	(self isPackageNode: aNode) ifTrue: [^ self nodeForFocus: (self focusForNode: aNode)].
+	^ nil
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:41'
+}
+SWAView >> nodeForFocus: aFocus [
+	aFocus key == #class ifTrue: [^ self keyIndex at: aFocus value ifAbsent: [nil]].
+	rootNode withAllChildrenDo: [:each |
+		((each isKindOf: SWACodePackageNode) or: [each isKindOf: SWACodeSubpackageNode])
+			ifTrue: [(self focusForNode: each) = aFocus ifTrue: [^ each]]].
+	^ nil
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> normalizeCommitInput: aString [
+	"The fields show 'aae5930  the subject line', so an accepted value may be a whole
+	label, a bare hash, or a keyword. Everything up to the first blank is the value."
+	| text |
+	text := aString ifNil: [''] ifNotNil: [:s | s asString withBlanksTrimmed].
+	text isEmpty ifTrue: [^ nil].
+	text := (text findTokens: ' ') first.
+	text asUppercase = 'PARENT' ifTrue: [^ 'PARENT'].
+	text asUppercase = 'HEAD' ifTrue: [^ 'HEAD'].
+	text asUppercase = 'CURRENT' ifTrue: [^ 'CURRENT'].
+	^ text
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:04'
+}
+SWAView >> notifyCrossReferenceDependents [
+	"A #peer dataset reads its weights live out of MY keyIndex, so every view
+	registered against me is showing stale colours the moment my tree changes."
+
+	| label |
+	label := self navPanel ifNotNil: [:panel | panel crossRefMenuLabel].
+	self crossReferenceDependents do: [:view |
+		(view peerDatasetsOn: self) do: [:ds |
+			ds refreshScales.
+			label ifNotNil: [:text | ds name: text]].
+		view flushCache].
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:39'
+}
+SWAView >> notifyCrossReferenceSelection [
+	"Mirror my selection into the views cross-referenced with me, as THEIR secondary
+	selection, so the same method is findable in both tools."
+
+	| key |
+	key := selectedNode ifNotNil: [:node | node crossRefKey].
+	self crossReferenceLinkedViews do: [:view | view showForeignSelectionKey: key]
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAView >> okToChange [
+	"Unsaved edits in the Source flap: ask before the selection moves away from them."
+	| source |
+	source := navPanel ifNotNil: [:panel | panel sourceMorph].
+	(source isNil or: [source canDiscardEdits]) ifTrue: [^ true].
+	source promptForCancel: false.
+	^ source canDiscardEdits
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:41'
+}
+SWAView >> opensSourceFlap [
+	^ false
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:27'
+}
+SWAView >> peerDatasetsOn: aView [
+	"My datasets that cross-reference aView."
+
+	^ self datasets select: [:ds | ds kind == #peer and: [ds source peerView == aView]]
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:36'
+}
+SWAView >> peerWeightForKey: aCrossRefKey [
+	"What a view cross-referencing me reads for aCrossRefKey: my node's weight, or nil
+	when I say nothing about it. Everything in my key index counts, because a view
+	normally shows its whole tree; one that holds nodes it does NOT draw narrows this."
+
+	aCrossRefKey ifNil: [^ nil].
+	^ (self keyIndex at: aCrossRefKey ifAbsent: [nil])
+		ifNotNil: [:node | node totalSize]
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:36'
+}
+SWAView >> peerWeightKeys [
+	"The keys a peer may read from me -- see #peerWeightForKey:."
+
+	^ self keyIndex keys
+]
+
+{
 	#category : #coloring,
 	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:36'
 }
@@ -1205,6 +2574,40 @@ SWAView >> popUpMenu: aMenu at: aPoint [
 	^ navPanel
 		ifNil: [SWAPane popUp: aMenu at: aPoint in: self]
 		ifNotNil: [:pane | pane popUpMenu: aMenu at: aPoint]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> priorSourceFor: aNode [
+	"aNode's source as it was before the range being shown, or nil. The live image shows
+	source, not a diff, so it can be edited."
+	| key |
+	(priorSources isNil or: [aNode isNil]) ifTrue: [^ nil].
+	self showsGitRange ifFalse: [^ nil].
+	key := [aNode crossRefKey] on: Error do: [:e | nil].
+	key ifNil: [^ nil].
+	^ priorSources at: key ifAbsent: [nil]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> priorSourceForSelection [
+	^ self priorSourceFor: selectedNode
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> priorSources: aDictionary [
+	"crossRefKey -> the source as it was before the range being shown. Makes the Show
+	pane display a diff rather than just the current source."
+
+	priorSources := aDictionary
 ]
 
 {
@@ -1257,6 +2660,90 @@ SWAView >> provenanceListTitle [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> rangeContext [
+	"The context of everything the loaded range changed. While it is computed the cache
+	holds nil, so a redraw meanwhile neither starts a second walk nor draws a half-built
+	one; a walk that fails stays nil instead of failing again on every frame."
+	| newContext |
+	(gitChanges isNil or: [(gitChanges at: #kinds) isEmpty]) ifTrue: [^ nil].
+	(rangeContext notNil and: [rangeContext key == gitChanges]) ifTrue: [^ rangeContext value].
+	rangeContext := gitChanges -> nil.
+	newContext := self newContextOn: (gitChanges at: #kinds) keys asSortedCollection.
+	[Cursor wait showWhile: [newContext compute]]
+		on: Error do: [:e |
+			self reportProblem: 'context of the changes: ', e messageText.
+			^ nil].
+	rangeContext := gitChanges -> newContext.
+	^ newContext
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:14'
+}
+SWAView >> rangeContextCache [
+	^ rangeContext
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> rangeView [
+	^ rangeView ifNil: [#live]
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAView >> rangeView: aSymbol [
+	"#full, #context and #changes show the loaded range on the tree built from git,
+	#context with the neighbours of the changes added from the image; #live the image.
+	Without a range, #full and #context are views of a selection's context. Changes of
+	the live image have no tree of their own, so they are shown on the image's."
+	(self canShowRangeView: aSymbol) ifFalse: [^ self].
+	rangeView := aSymbol.
+	gitStatusCache := nil.
+	self installRoot: (self rootForRangeView: aSymbol).
+	self rangeViewChanged.
+	self updateRangeViewButtons.
+	self updateWindowLabel.
+	navPanel ifNotNil: [:panel | panel updateContextButtons; refresh].
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:14'
+}
+SWAView >> rangeViewButtonsFor: aPane [
+	| buttons |
+	rangeViewButtons := Dictionary new.
+	buttons := #(#(#full 'Full picture') #(#context 'Context') #(#changes 'Changes only') #(#live 'Live image'))
+		collect: [:pair | | button |
+			button := (aPane buttonLabelled: pair second action: #rangeView:)
+				target: self;
+				arguments: {pair first};
+				yourself.
+			rangeViewButtons at: pair first put: button.
+			button].
+	(rangeViewButtons at: #context) setBalloonText: 'The changes and what reaches them or they reach'.
+	self updateRangeViewButtons.
+	^ buttons
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> rangeViewChanged [
+	self flushCache.
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 6/23/2026 17:48'
 }
@@ -1272,20 +2759,29 @@ SWAView >> rebuildEffectiveWeights [
 
 {
 	#category : #'cross-ref',
-	#'squeak_changestamp' : 'MCPServer 6/23/2026 17:48'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:27'
 }
 SWAView >> rebuildKeyIndex [
 	"(Re)build the crossRefKey -> node index by walking the whole tree. On key
 	collisions keep the largest-totalSize node so lookups land on the most
-	significant tile/frame."
+	significant tile/frame.
+
+	Only a REbuild notifies the views cross-referencing me: #keyIndex builds the
+	index lazily, and notifying from there would flush a peer's pixels in the middle
+	of the very draw that asked for the weights."
+	| wasBuilt |
+	wasBuilt := keyIndex notNil.
 	keyIndex := Dictionary new.
-	rootNode ifNil: [^ keyIndex].
+	rootNode ifNil: [
+		wasBuilt ifTrue: [self notifyCrossReferenceDependents].
+		^ keyIndex].
 	rootNode withAllChildrenDo: [:n | | k existing |
 		k := n crossRefKey.
 		k ifNotNil: [
 			existing := keyIndex at: k ifAbsent: [nil].
 			(existing isNil or: [n totalSize > existing totalSize])
 				ifTrue: [keyIndex at: k put: n]]].
+	wasBuilt ifTrue: [self notifyCrossReferenceDependents].
 	^ keyIndex
 ]
 
@@ -1312,11 +2808,283 @@ SWAView >> rebuildSearchMatches [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> recentCommits [
+	"The newest commits of the current repository as value -> menu label: short hash
+	-> the git log --oneline line. Capped, since this feeds a pop-up menu."
+	| repoHistory ancestry |
+	repoHistory := self gitHistory.
+	repoHistory ifNil: [^ #()].
+	ancestry := [repoHistory newestCommits: SWAGitHistory defaultMaxCommits] on: Error do: [:e | #()].
+	ancestry ifNil: [^ #()].
+
+	^ ancestry collect: [:commit |
+		([commit hexHash first: 7] on: Error do: [:e | '???????'])
+			-> (repoHistory commitLabelFor: commit)]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:41'
+}
+SWAView >> recentreContext [
+	| key |
+	key := selectedNode ifNotNil: [:node | node crossRefKey].
+	(SWASelectionContext canAnchorOn: key)
+		ifFalse: [^ self reportProblem: 'select a class, method or instance variable first'].
+	self computeContextOn: (SWASelectionContext withMembers: key)
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> refreshDataPanel [
+	"Reload the Data flap's fields from me, after I changed them myself."
+	navPanel ifNotNil: [:panel | panel refreshDataPanel]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> reloadFromGit [
+	"Re-diff and rebuild, answering whether it loaded. A range that does not resolve
+	leaves the current diagram standing: the fields are edited live, so a half-typed
+	hash must not wipe the screen."
+	self loadGitRange ifFalse: [^ false].
+	self updateWindowLabel.
+	^ true
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:05'
+}
+SWAView >> removeCrossReferenceDependent: aView [
+	crossRefDependents ifNil: [^ self].
+	crossRefDependents remove: aView ifAbsent: [].
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> reportProblem: aString [
+	"Say why the range did not load, without a modal dialog -- the fields are edited
+	live, and a dialog would block the pane that owns them."
+	navPanel
+		ifNil: [Transcript cr; show: self viewKindLabel, ': ', aString]
+		ifNotNil: [:panel | panel showMessage: aString]
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
+}
+SWAView >> reportReviewedChanges [
+	"Sign-offs follow the text, so a range can arrive partly reviewed already."
+	| changed reviewed |
+	changed := 0.
+	reviewed := 0.
+	(gitChanges at: #kinds) keysDo: [:key |
+		(self keyIndex at: key ifAbsent: [nil]) ifNotNil: [:node |
+			changed := changed + 1.
+			(self isNodeReviewed: node) ifTrue: [reviewed := reviewed + 1]]].
+	navPanel ifNotNil: [:panel |
+		panel showMessage: reviewed printString, ' of ', changed printString, ' changes already reviewed'].
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> repositoryChoices [
+	"value -> menu label for the Repository drop-down: every git working copy the
+	image has open."
+	^ SWAGitHistory workingCopies collect: [:wc |
+		| name |
+		name := [wc name] on: Error do: [:e | '?'].
+		name -> name]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> repositoryName [
+	^ repositoryName
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> repositoryName: aString [
+	"Switching repository invalidates the range: hashes are repository-local, so the
+	old ones would not resolve. The new range defaults to what the newest commit
+	changed."
+	| name |
+	name := aString ifNil: [''] ifNotNil: [:s | s asString withBlanksTrimmed].
+	name = repositoryName ifTrue: [^ self].
+	self tryRange: [
+		repositoryName := name.
+		self resetRangeToNewestCommit]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> resetRangeToNewestCommit [
+	"Point the range at what the newest commit changed. Said symbolically, so it needs
+	no git walk here and stays right as the branch grows."
+	fromCommit := 'PARENT'.
+	toCommit := nil
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> resolvedFromCommit [
+	"The hash the range starts at. PARENT means the first parent of the TO end, which
+	is what makes stepping To down the log show one commit at a time. The image commit
+	has no parents; the parent of CURRENT is the head commit."
+	| repoHistory target |
+	fromCommit ifNil: [^ nil].
+	self isParentFrom ifFalse: [^ self hashOf: fromCommit].
+	repoHistory := self gitHistory.
+	repoHistory ifNil: [^ nil].
+	self isCurrentTo ifTrue: [
+		^ [repoHistory workingCopy headCommit hexHash first: 7] on: Error do: [:e | nil]].
+	target := toCommit
+		ifNil: [[repoHistory workingCopy headCommit] on: Error do: [:e | nil]]
+		ifNotNil: [:name | repoHistory commitNamed: name].
+	target ifNil: [^ nil].
+	^ [target firstParent hexHash first: 7] on: Error do: [:e | nil]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> resolvedToCommit [
+	"The hash the range ends at. The field may say HEAD or a branch, which move.
+	CURRENT stays a keyword: the image commit is rewritten on every change, so its
+	hash would not resolve again."
+	| repoHistory |
+	self isCurrentTo ifTrue: [^ 'CURRENT'].
+	toCommit ifNotNil: [^ self hashOf: toCommit].
+	repoHistory := self gitHistory.
+	repoHistory ifNil: [^ nil].
+	^ [repoHistory workingCopy headCommit hexHash first: 7] on: Error do: [:e | nil]
+]
+
+{
+	#category : #selection,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:21'
+}
+SWAView >> revealPackageNode: aNode [
+	"A row in the pane's Packages list was clicked. What that should do is the view's
+	business -- the treemap drills in, a diagram or a graph may have nowhere to go --
+	so the default is to do nothing."
+	^ self
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
+}
+SWAView >> reviewHashFor: aNode [
+	^ self class reviewHashOf: (self reviewTextFor: aNode)
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> reviewKeyFor: aNode [
+	"A sign-off belongs to what was read: the member plus a hash of its text. It holds
+	in any range, on any branch and in the image wherever the member reads the same,
+	and lapses when it changes."
+	| key |
+	aNode ifNil: [^ nil].
+	key := aNode markKey.
+	key ifNil: [^ nil].
+	^ key, ' @', (self reviewHashFor: aNode)
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> reviewScope [
+	^ reviewScope
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> reviewScope: aStringOrNil [
+	"Names the commit range this diagram shows, e.g. 'SqueakXRNative 2269a69..399beef'.
+	A review mark is only meaningful together with the version reviewed, so the scope
+	becomes part of the reviewed key. nil switches the review badges off."
+	reviewScope := aStringOrNil.
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> reviewTextFor: aNode [
+	"The member as this view shows it. A removal is reviewed as the text that went."
+	| key |
+	key := aNode markKey.
+	(self gitKindAt: key) == #removed ifTrue: [
+		^ '(removed) ', (priorSources ifNil: [''] ifNotNil: [:sources | sources at: key ifAbsent: ['']])].
+	(aNode isKindOf: SWACodeMethodNode) ifTrue: [^ aNode source].
+	(aNode isKindOf: SWACodeClassNode) ifTrue: [^ self definitionTextOf: aNode theClass].
+	^ ''
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> rootForRangeView: aSymbol [
+	"Without a loaded range the full picture and the context are of the image."
+	aSymbol == #live ifTrue: [^ liveRoot ifNil: [rootNode]].
+	^ snapshotRoot ifNil: [liveRoot ifNil: [rootNode]]
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/23/2026 17:48'
 }
 SWAView >> rootNode [
 	^ rootNode
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAView >> save: aString of: aNode notifying: aRequestor [
+	"Answer the crossRefKey of what was saved, nil when it did not compile."
+	| class selector |
+	(aNode isKindOf: SWACodeCommentNode) ifTrue: [
+		aNode subject theNonMetaClass classComment: aString stamp: Utilities changeStamp.
+		^ aNode crossRefKey].
+	(aNode isKindOf: SWACodeClassNode) ifTrue: [
+		class := Compiler evaluate: aString notifying: aRequestor logged: true.
+		^ (class isKindOf: Behavior) ifTrue: [class name asString] ifFalse: [nil]].
+	class := aNode subject actualClass.
+	selector := class compile: aString classified: aNode subject category notifying: aRequestor.
+	^ selector ifNotNil: [class name asString, '>>', selector]
 ]
 
 {
@@ -1511,7 +3279,7 @@ SWAView >> selectedNode [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:35'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:42'
 }
 SWAView >> selectedNode: aNodeOrNil [
 	"Set the selected node and refresh the chrome.
@@ -1525,7 +3293,8 @@ SWAView >> selectedNode: aNodeOrNil [
 	top."
 	selectedNode := aNodeOrNil.
 	self flushCache.
-	self refreshChrome
+	self refreshChrome.
+	self notifyCrossReferenceSelection
 ]
 
 {
@@ -1536,6 +3305,76 @@ SWAView >> setDataMode: aSymbol [
 	"Data-menu entry point: pick the active data source by its symbol (#none clears),
 	applying its fitting defaults across the axes."
 	self selectDataset: (self datasetForDataMode: aSymbol)
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> setRepository: aRepositoryName from: aHexPrefix to: aHexPrefixOrNil [
+	"Install the range WITHOUT loading -- the individual setters each reload, which is
+	right when a field is edited and wrong while all three are being installed."
+	repositoryName := aRepositoryName.
+	fromCommit := aHexPrefix.
+	toCommit := aHexPrefixOrNil
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> shareDatasetsOf: aView [
+	"The same dataset objects, under the same mode symbols: re-minting a symbol would
+	change it under aView too, whose colour menu still names the old one. A dataset
+	generated here for a symbol aView also uses gives way to aView's."
+	aView datasets do: [:each |
+		(self datasets includes: each) ifFalse: [
+			(self datasets select: [:own |
+				own metrics anySatisfy: [:metric |
+					each metrics anySatisfy: [:theirs | theirs modeSymbol == metric modeSymbol]]])
+				do: [:own | self forgetDataset: own].
+			self datasets addLast: each.
+			each metrics do: [:metric | self metricsByMode at: metric modeSymbol put: metric]]].
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWAView >> showAllUncommitted: aDictionary [
+	"No review scope: a sign-off has to name a fixed version, and the image is none."
+	| problems |
+	repositoryName := self allUncommittedName.
+	fromCommit := nil.
+	toCommit := 'CURRENT'.
+	gitChanges := aDictionary.
+	lastChanges := nil.
+	self priorSources: (aDictionary at: #priorSources).
+	self reviewScope: nil.
+	self showGitChanges: aDictionary.
+	self showRepositories: (aDictionary at: #repositories).
+	self rangeView: #changes.
+	self updateWindowLabel.
+	self refreshDataPanel.
+	problems := aDictionary at: #problems.
+	navPanel ifNotNil: [:panel |
+		panel showMessage: (problems isEmpty
+			ifTrue: [(aDictionary at: #kinds) size printString, ' uncommitted changes in ',
+				(aDictionary at: #packageNames) size printString, ' packages']
+			ifFalse: [String streamContents: [:stream |
+				problems do: [:each | stream nextPutAll: each] separatedBy: [stream nextPutAll: '; ']]])].
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> showContext: aSelectionContext [
+	"Without a range, the plain image would not show it: start with the context view."
+	context := aSelectionContext.
+	(gitChanges isNil and: [self rangeView == #live])
+		ifTrue: [self rangeView: #context].
+	self contextChanged
 ]
 
 {
@@ -1601,6 +3440,133 @@ SWAView >> showCoverageData: aCoverageData weightMode: aWeightMode [
 ]
 
 {
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:39'
+}
+SWAView >> showForeignSelectionKey: aCrossRefKeyOrNil [
+	"Show what a cross-referenced view has selected, using this view's secondary
+	(red) selection. A key I have no node for CLEARS the mark rather than leaving a
+	stale one pointing at the previous selection."
+
+	| node |
+	node := aCrossRefKeyOrNil ifNotNil: [:key | self keyIndex at: key ifAbsent: [nil]].
+	node == self secondarySelection ifTrue: [^ self].
+	self secondarySelection: node.
+	self changed.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> showGitChanges: aDictionary [
+	"Show a loaded range, see #changesForRepository:from:to: for the keys. The prior
+	sources and the review scope are already in place."
+	self subclassResponsibility.
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+}
+SWAView >> showRangeTree: aDictionary [
+	"The range gets a tree of its own, built from git, so it can show what the image
+	no longer has. The image's tree is kept for #live."
+	(rootNode notNil and: [self rangeView == #live]) ifTrue: [liveRoot := rootNode].
+	liveRoot ifNil: [liveRoot := rootNode].
+	self hasLiveChanges ifTrue: [
+		snapshotRoot := nil.
+		^ self rangeView: (self rangeView == #live ifTrue: [#full] ifFalse: [self rangeView])].
+	(snapshotRoot isNil or: [snapshotRoot snapshot ~~ (aDictionary at: #snapshot)]) ifTrue: [
+		snapshotRoot := SWACodeSnapshotRootNode new
+			snapshot: (aDictionary at: #snapshot);
+			name: liveRoot displayName;
+			addPackages: liveRoot packageNames;
+			yourself.
+		snapshotRoot children isEmpty ifTrue: [
+			self reportProblem: 'none of this view''s packages are in ', repositoryName]].
+	self rangeView: (self rangeView == #live ifTrue: [#full] ifFalse: [self rangeView]).
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWAView >> showRepositories: aDictionary [
+	"repository name -> package names. Makes sure the image's tree has these packages, and groups them by repository, for a view whose tree is a package list."
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:52'
+}
+SWAView >> shownContext [
+	"The context drawn: the selection's, else the changes' of a loaded range, in whatever
+	way the range is shown. The live image without a range is the image as it is."
+	context ifNotNil: [
+		^ (gitChanges isNil and: [self rangeView == #live]) ifTrue: [nil] ifFalse: [context]].
+	^ self rangeContext
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> showsChangesOnly [
+	^ self rangeView == #changes
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> showsContext [
+	^ context notNil
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> showsGitRange [
+	^ gitChanges notNil and: [self rangeView ~~ #live]
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> snapshotRoot [
+	^ snapshotRoot
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAView >> sourceChangedUnder: aNode [
+	"Rebuild aNode's children from the image, so a new selector gets a node, and drop
+	the sizes cached above them."
+	| node |
+	aNode ifNil: [^ self].
+	aNode forgetChildren.
+	node := aNode.
+	[node notNil] whileTrue: [
+		(node respondsTo: #flushAllRollups) ifTrue: [node flushAllRollups].
+		node := node parent].
+	self codeChanged.
+	navPanel ifNotNil: [:panel | panel codeChangedBy: self].
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAView >> sourceFlapText [
+	^ ((self respondsTo: #selectedSourceString) ifTrue: [self selectedSourceString]) ifNil: ['']
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 15:54'
 }
@@ -1611,19 +3577,57 @@ SWAView >> structureLabel [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> styleClassForDiff [
+	^ self styleClassForDiffOf: selectedNode
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> styleClassForDiffOf: aNode [
+	^ [aNode styleClassOrNil ifNotNil: [:class |
+		(class respondsTo: #liveClass) ifTrue: [class liveClass] ifFalse: [class]]]
+			on: Error do: [:e | nil]
+]
+
+{
 	#category : #styling,
-	#'squeak_changestamp' : 'MCPServer 7/14/2026 16:56'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:05'
 }
 SWAView >> styleClassForSelection [
 	"The class/metaclass context for Shout styling of the selected node's source,
 	or nil. Prefers #styleClassOrNil (code + treemap nodes); falls back to the first
 	element of #methodReference (sampling-tally flamegraph frames)."
 	selectedNode ifNil: [^ nil].
+	"No class while a diff is on show: Shout restyles the whole pane from the source
+	text and would overwrite the insert/remove attributes TextDiffBuilder put there."
+	self priorSourceForSelection ifNotNil: [^ nil].
 	(selectedNode respondsTo: #styleClassOrNil)
-		ifTrue: [^ selectedNode styleClassOrNil].
+		ifTrue: [^ selectedNode styleClassOrNil ifNotNil: [:class |
+			(class respondsTo: #liveClass) ifTrue: [class liveClass] ifFalse: [class]]].
 	(selectedNode respondsTo: #methodReference)
 		ifTrue: [^ selectedNode methodReference ifNotNil: [:ref | ref first]].
 	^ nil
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> supportsContext [
+	^ false
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> supportsGitRange [
+	^ false
 ]
 
 {
@@ -1634,6 +3638,75 @@ SWAView >> takeKeyboardFocusFrom: evt [
 	"Grab keyboard focus so the Ctrl+F search shortcut reaches this view. Called from
 	subclass #mouseDown: (clicking the map is a natural point to take focus)."
 	evt hand newKeyboardFocus: self
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:24'
+}
+SWAView >> takeOverContextFrom: aView [
+	"The context of the changes is shared with a view of the same range: it is costly."
+	(aView rangeContextCache notNil and: [aView rangeContextCache key == gitChanges])
+		ifTrue: [rangeContext := aView rangeContextCache].
+	context == aView context ifTrue: [^ self].
+	(self supportsContext and: [aView showsContext])
+		ifTrue: [self showContext: aView context]
+		ifFalse: [self leaveContext]
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> takeOverFrom: aView [
+	"Show what aView showed: its commit range and review scope, its context, its root
+	and zoom, its datasets, its colour layer when that is a shared dataset, and its
+	selection. The context goes first, so the root taken over lands beneath it rather
+	than being drawn only to be replaced."
+	self gitRangeState: aView gitRangeState.
+	self takeOverContextFrom: aView.
+	self takeOverRootFrom: aView.
+	self focusOn: aView currentFocus.
+	self shareDatasetsOf: aView.
+	focusMarked := aView focusMarked.
+	focusMarkedSet := nil.
+	(aView colorMode notNil and: [(self metricForMode: aView colorMode) notNil])
+		ifTrue: [self colorMode: aView colorMode].
+	aView selectedNode ifNotNil: [:node | self selectNodeForKey: node crossRefKey].
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
+}
+SWAView >> takeOverRangeRootsFrom: aView [
+	"A package root from aView becomes the live tree. A diagram of a range has none, so
+	a view made from it gets one over the packages the range was loaded for. A tree
+	aView built from the same commits is shared, and so is how it was shown."
+	(self isLiveCodeRoot: aView baseRoot) ifTrue: [
+		liveRoot := aView baseRoot.
+		self rangeView == #live ifTrue: [self installRoot: liveRoot]].
+	aView liveRoot ifNotNil: [:root | liveRoot := root].
+	liveRoot ifNil: [
+		liveRoot := (aView showsGitRange and: [aView gitChanges notNil and: [aView hasLiveChanges not]])
+			ifTrue: [SWACodeRootNode new
+				name: repositoryName;
+				addPackages: ((aView gitChanges at: #snapshot) packages collect: [:each | each packageName]);
+				yourself]
+			ifFalse: [aView baseRoot]].
+	aView showsGitRange ifFalse: [
+		^ self rangeView: ((gitChanges isNil and: [aView context notNil]) ifTrue: [aView rangeView] ifFalse: [#live])].
+	(aView snapshotRoot notNil and: [aView snapshotRoot snapshot == (gitChanges at: #snapshot)])
+		ifTrue: [snapshotRoot := aView snapshotRoot].
+	aView rangeView == #live ifFalse: [rangeView := aView rangeView].
+	self showRangeTree: gitChanges.
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWAView >> takeOverRootFrom: aView [
 ]
 
 {
@@ -1690,6 +3763,82 @@ SWAView >> thumbRect [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> toCommit [
+	"nil means the head commit."
+	^ toCommit
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> toCommit: aString [
+	"HEAD is a position, not a commit: the diff API spells it nil."
+	| value |
+	value := self normalizeCommitInput: aString.
+	(value notNil and: [value = 'HEAD']) ifTrue: [value := nil].
+	value = toCommit ifTrue: [^ self].
+	self tryRange: [toCommit := value]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> toCommitChoices [
+	"HEAD leads the list: reviewing up to the tip is the common case, and it stays
+	right as the branch grows. CURRENT is the image itself, uncommitted changes
+	included."
+	^ (OrderedCollection
+		with: 'HEAD' -> 'HEAD (checked-out tip)'
+		with: 'CURRENT' -> 'CURRENT (the image, with what is not committed yet)'),
+		self branchChoices, self recentCommits
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAView >> toCommitLabel [
+	"What the To field shows. The head commit has a name rather than a blank."
+	toCommit ifNil: [^ 'HEAD'].
+	self isCurrentTo ifTrue: [^ 'CURRENT  (the image)'].
+	^ self commitLabelFor: toCommit
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> toggleContext [
+	self showsContext ifTrue: [^ self leaveContext].
+	self recentreContext
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:13'
+}
+SWAView >> toggleContextTests [
+	contextWithTests := self contextWithTests not.
+	self contextSettingsChanged
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:08'
+}
+SWAView >> toggleFocusMarked [
+
+	focusMarked := self focusMarked not.
+	focusMarkedSet := nil.
+	self flushCache.
+]
+
+{
 	#category : #marks,
 	#'squeak_changestamp' : 'MCPServer 7/17/2026 13:10'
 }
@@ -1706,6 +3855,116 @@ SWAView >> toggleMark: aNode [
 	prov := self markProvenance.
 	prov at: 'nodeKind' put: aNode nodeKind asString.
 	SWAMarkSet default toggle: aNode markKey from: prov
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> toggleReviewed: aNode [
+	"Sign aNode off, or take the sign-off back."
+	| key provenance |
+	key := self reviewKeyFor: aNode.
+	key ifNil: [^ self].
+	provenance := self markProvenance.
+	provenance at: 'nodeKind' put: aNode nodeKind asString.
+	provenance at: 'reviewedAt' put: DateAndTime now printString.
+	reviewScope ifNotNil: [provenance at: 'reviewScope' put: reviewScope].
+	(self lastChangeOf: aNode) ifNotNil: [:info | provenance addAll: info].
+	SWAMarkSet reviewed toggle: key from: provenance.
+	self updateReviewMarkers.
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> toggleReviewedAllUnder: aNode [
+	"Sign off every change under aNode, or take them all back once all are signed off."
+	| changed reviewing |
+	changed := OrderedCollection new.
+	aNode withAllChildrenDo: [:each |
+		(self gitKindOf: each) ifNotNil: [:kind | changed add: each]].
+	reviewing := changed anySatisfy: [:each | (self isNodeReviewed: each) not].
+	changed do: [:each |
+		(self isNodeReviewed: each) = reviewing ifFalse: [self toggleReviewed: each]].
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:40'
+}
+SWAView >> toggleReviewedShownUnder: aNode [
+	"What is shown for aNode when that changed itself, else every change under it."
+	(self gitKindOf: aNode) ifNotNil: [:kind | ^ self toggleReviewed: aNode].
+	self toggleReviewedAllUnder: aNode.
+]
+
+{
+	#category : #review,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAView >> toggleReviewedUnder: aNode [
+	self toggleReviewed: aNode.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWAView >> tryRange: aBlock [
+	"Apply a range change, undoing it when the new range does not load. The fields have
+	to describe the picture on screen, and a hash that resolves to nothing would
+	otherwise leave them claiming a range the view is not of."
+	| snapshot |
+	snapshot := { repositoryName. fromCommit. toCommit }.
+	aBlock value.
+	self reloadFromGit ifFalse: [
+		repositoryName := snapshot first.
+		fromCommit := snapshot second.
+		toCommit := snapshot third].
+	self refreshDataPanel
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWAView >> unfocusedRoot [
+	^ rootNode
+]
+
+{
+	#category : #'cross-ref',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:05'
+}
+SWAView >> unregisterCrossReferenceLinks [
+	"Drop out of every source I read. Sent when my pane closes: the registry is weak,
+	but a source should not carry a dead view until the next garbage collect."
+
+	self crossReferenceSources do: [:view | view removeCrossReferenceDependent: self].
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAView >> updateRangeViewButtons [
+	navPanel ifNotNil: [:panel | panel updateRangeViewToggle].
+	rangeViewButtons ifNil: [^ self].
+	rangeViewButtons keysAndValuesDo: [:view :button |
+		button color: (view == self rangeView
+			ifTrue: [Color h: 210 s: 0.6 v: 0.7]
+			ifFalse: [Color gray: 0.3])].
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWAView >> updateReviewMarkers [
+	gitStatusCache := nil.
+	self flushCache.
 ]
 
 {
@@ -1729,6 +3988,16 @@ SWAView >> updateTestFilterForSelection [
 		^ self filterToCoveredMethodKey: key].
 	(testFilterKeys notNil or: [coveringTestFilter notNil]) ifTrue: [
 		self clearTestFilters]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAView >> updateWindowLabel [
+	"Keep the window title on the range actually shown."
+	navPanel ifNil: [^ self].
+	navPanel enclosingWindow ifNotNil: [:window | window setLabel: self gitRangeLabel]
 ]
 
 {
@@ -1760,6 +4029,19 @@ SWAView >> viewKindLabel [
 	via #viewKindLabelFor: so the machine-readable symbol stays the single source of
 	truth; override #viewKind (not this) in subclasses."
 	^ self class viewKindLabelFor: self viewKind
+]
+
+{
+	#category : #'range view',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:02'
+}
+SWAView >> visibleChildrenOf: aNode [
+	"Changes only keeps what the range changed, a context its members, a search what
+	matches it."
+	^ (aNode children ifNil: [#()]) select: [:each |
+		(self showsChangesOnly not or: [(self gitStatusOf: each) notNil])
+			and: [(self isContextHidden: each) not
+			and: [(self isSearchDimmed: each) not]]]
 ]
 
 {

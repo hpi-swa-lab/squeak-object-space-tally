@@ -40,11 +40,56 @@ Class {
 		'scanSeconds'
 	],
 	#classVars : [
-		'Cache'
+		'Cache',
+		'DefaultWorktree'
 	],
 	#category : #'SWA-OpenCode',
 	#'squeak_changestamp' : '<historical>'
 }
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeHistory class >> chooseProject: aTitle [
+	"{store path. worktree} picked from the projects of every store, or nil. A pick in
+	the live store becomes the new default worktree."
+	| choices choice |
+	choices := OrderedCollection new.
+	SWAOpenCodeDb stores do: [:store |
+		| db |
+		db := SWAOpenCodeDb onPath: store second.
+		[(db projects collect: [:p | p at: 2]) asSet asSortedCollection do: [:worktree |
+			choices add: {store first. store second. worktree}]]
+			ensure: [db close]].
+	choices isEmpty ifTrue: [^ self error: 'The opencode stores have no projects'].
+	choice := UIManager default
+		chooseFrom: (choices collect: [:each | '[' , each first , '] ' , each third])
+		values: choices
+		title: aTitle.
+	choice ifNil: [^ nil].
+	choice second = SWAOpenCodeDb defaultPath ifTrue: [self defaultWorktree: choice third].
+	^ {choice second. choice third}
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
+}
+SWAOpenCodeHistory class >> chooseWorktree: aTitle [
+	"Ask which opencode project to show and remember the answer as the new default.
+	Answers nil if the user cancels."
+	| worktrees choice |
+	worktrees := (SWAOpenCodeDb default projects collect: [:p | p at: 2])
+		asSet asSortedCollection asArray.
+	worktrees isEmpty ifTrue: [^ self error: 'The opencode store has no projects'].
+	choice := UIManager default
+		chooseFrom: worktrees
+		values: worktrees
+		title: aTitle.
+	choice ifNil: [^ nil].
+	^ self defaultWorktree: choice
+]
 
 {
 	#category : #accessing,
@@ -56,9 +101,38 @@ SWAOpenCodeHistory class >> default [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:33'
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:35'
 }
 SWAOpenCodeHistory class >> defaultWorktree [
+	"The opencode project the Apps-menu 'OpenCode Sessions' opens on, as the worktree
+	path the store records. Change it here, in the Preferences browser (category 'SWA'),
+	or just let #resolvedWorktree ask when this one is not in the store."
+	<preference: 'OpenCode: default worktree'
+		category: 'SWA'
+		description: 'Absolute path of the opencode project the SWA OpenCode views open on, e.g. ''/home/jens/lively4/squeak''. If it is not in the store you are asked to pick one, and your choice is stored here.'
+		type: #String>
+	^ DefaultWorktree ifNil: [self fallbackWorktree]
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:35'
+}
+SWAOpenCodeHistory class >> defaultWorktree: aStringOrNil [
+	"Store the worktree the OpenCode views open on. nil or empty restores
+	#fallbackWorktree."
+	| s |
+	s := aStringOrNil ifNil: [''] ifNotNil: [aStringOrNil withBlanksTrimmed].
+	DefaultWorktree := s isEmpty ifTrue: [nil] ifFalse: [s].
+	^ self defaultWorktree
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:35'
+}
+SWAOpenCodeHistory class >> fallbackWorktree [
+	"Used until someone stores a preference or picks one from the store."
 	^ '/home/jens/lively4/squeak'
 ]
 
@@ -73,22 +147,32 @@ SWAOpenCodeHistory class >> flushCache [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:33'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
 }
 SWAOpenCodeHistory class >> forWorktree: aString [
-	"A SCANNED history, cached per worktree. The scan is a ~30 s sequential read of
-	a 1.4 GB table, so paying it twice in one image would be a bug, not a slowdown.
-	Send #flushCache after copying in a newer store."
+	^ self forWorktree: aString store: SWAOpenCodeDb defaultPath
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:58'
+}
+SWAOpenCodeHistory class >> forWorktree: aString store: aPath [
+	"A SCANNED history, cached per store and worktree. The scan of a large store takes
+	~30 s, so paying it twice in one image would be a bug, not a slowdown. Send
+	#flushCache after copying in a newer store."
 	Cache ifNil: [Cache := Dictionary new].
-	^ Cache at: aString ifAbsentPut: [(self onWorktree: aString) scan]
+	^ Cache
+		at: {aPath. aString}
+		ifAbsentPut: [(self onWorktree: aString db: (SWAOpenCodeDb onPath: aPath)) scan]
 ]
 
 {
 	#category : #'instance creation',
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:33'
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:33'
 }
 SWAOpenCodeHistory class >> onWorktree: aString [
-	"An UNSCANNED history over the default (Dropbox copy) store. Send #scan."
+	"An UNSCANNED history over the default (live) store. Send #scan."
 	^ self onWorktree: aString db: SWAOpenCodeDb default
 ]
 
@@ -98,6 +182,41 @@ SWAOpenCodeHistory class >> onWorktree: aString [
 }
 SWAOpenCodeHistory class >> onWorktree: aString db: aDb [
 	^ self new setWorktree: aString db: aDb
+]
+
+{
+	#category : #opening,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:35'
+}
+SWAOpenCodeHistory class >> openSessionTable [
+	"Apps-menu action: the agent-session table for the default worktree, asking which
+	one when the store does not have it."
+	| wt |
+	wt := self resolvedWorktree ifNil: [^ nil].
+	^ (self forWorktree: wt) openSessionTable
+]
+
+{
+	#category : #accessing,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
+}
+SWAOpenCodeHistory class >> resolvedWorktree [
+	"#defaultWorktree if the store actually has it, otherwise ask. The store is not ours:
+	projects appear and disappear as you work elsewhere, so a hardwired path is a failed
+	scan waiting to happen. Answers nil if the user cancels."
+	((SWAOpenCodeDb default projects collect: [:p | p at: 2]) includes: self defaultWorktree)
+		ifTrue: [^ self defaultWorktree].
+	^ self chooseWorktree: 'No opencode project at ', self defaultWorktree, '.
+Pick one:'
+]
+
+{
+	#category : #opening,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:52'
+}
+SWAOpenCodeHistory class >> xrMenuOpenSessionTable: aMenu [
+	<xrMenu: #(world tools) label: 'OpenCode Sessions' priority: 217>
+	^ self openSessionTable
 ]
 
 {

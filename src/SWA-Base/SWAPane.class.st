@@ -23,7 +23,7 @@ Class {
 		'coveringTestsTitle',
 		'provenanceEntries',
 		'provenanceIndex',
-		'depthButton',
+		'depthToggle',
 		'fullButton',
 		'savedWindowFrame',
 		'liveTally',
@@ -51,12 +51,36 @@ Class {
 		'sourceTab',
 		'sourceCollapseTab',
 		'marksDetailsMorph',
-		'structureHistory'
+		'structureHistory',
+		'packagesList',
+		'packagesIndex',
+		'packagesTitleMorph',
+		'packagesHeight',
+		'dataRow',
+		'dataSplitter',
+		'dataTab',
+		'dataCollapseTab',
+		'leaderPane',
+		'followers',
+		'following',
+		'followButton',
+		'followingNow',
+		'keyShownInLeader',
+		'followedState',
+		'marksTitleMorph',
+		'reviewedTitleMorph',
+		'reviewedList',
+		'reviewedPrimaryIndex',
+		'reviewedHeight',
+		'contextButtons',
+		'rangeViewToggle',
+		'flapHost'
 	],
 	#classVars : [
 		'CallTallyCounter',
 		'CodeMapWorkingSet',
 		'LastTallyDoit',
+		'MarksDirectory',
 		'SampleTallyDuration',
 		'TopicK',
 		'TopicSweeps'
@@ -358,6 +382,17 @@ SWAPane class >> initialize [
 ]
 
 {
+	#category : #'marks files',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane class >> marksDirectory [
+
+	^ (MarksDirectory notNil and: [FileDirectory default directoryExists: MarksDirectory])
+		ifTrue: [FileDirectory on: MarksDirectory]
+		ifFalse: [FileDirectory default]
+]
+
+{
 	#category : #'xr frame profiling',
 	#'squeak_changestamp' : 'MCPServer 7/31/2026 17:19'
 }
@@ -388,6 +423,15 @@ SWAPane class >> measureXRFrames: aCount packages: aGlobCollection in: aWorld [
 					SWAMethodWrapper uninstallAllStrayWrappers.
 					SWATallyWrapper resetCallTree]].
 	^ cov
+]
+
+{
+	#category : #'marks files',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane class >> noteMarksFile: aFullName [
+
+	MarksDirectory := (FileDirectory forFileName: aFullName) fullName.
 ]
 
 {
@@ -633,6 +677,34 @@ SWAPane class >> openOnPackageNamed: aPackageGlob leafKind: aKindOrNil [
 ]
 
 {
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:59'
+}
+SWAPane class >> openOnUncommittedChanges [
+	"A code map of exactly the packages with uncommitted changes, in every repository,
+	showing those changes. Asked again while it is looking, it stops."
+	SWAUncommittedChangesSearch toggleThen: [:changes | self openOnUncommittedChanges: changes].
+]
+
+{
+	#category : #'instance creation',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:57'
+}
+SWAPane class >> openOnUncommittedChanges: aDictionary [
+	| names window |
+	names := aDictionary at: #packageNames.
+	names isEmpty ifTrue: [
+		^ UIManager default inform: ((aDictionary at: #problems) ifEmpty: ['Nothing uncommitted'] ifNotEmpty: [:problems |
+			String streamContents: [:stream | problems do: [:each | stream nextPutAll: each] separatedBy: [stream cr]]])].
+	window := self
+		openOnPackageNamed: (String streamContents: [:stream |
+			names do: [:each | stream nextPutAll: each] separatedBy: [stream nextPutAll: ', ']])
+		leafKind: #method.
+	(window allMorphs detect: [:each | each isKindOf: SWAPane]) view showAllUncommitted: aDictionary.
+	^ window
+]
+
+{
 	#category : #'cross-ref',
 	#'squeak_changestamp' : 'MCPServer 6/23/2026 15:37'
 }
@@ -862,25 +934,11 @@ SWAPane class >> paneMatchingProvenance: aProvenanceDict [
 
 {
 	#category : #dialogs,
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:34'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:46'
 }
 SWAPane class >> popUp: aMenu at: aPoint in: aHostMorph [
-	"Pop up aMenu as a CHILD of aHostMorph -- never in the world -- at aPoint (world
-	coordinates), clamped so it cannot escape the host. Answer the menu, or nil if
-	there was nothing to show.
-
-	Why not #popUpInWorld:. In SqueakXR the flat Morphic world is never rendered.
-	SRPasteUpMorph>>addedMorph: wraps each TOP-LEVEL world morph in its own floating
-	SRMorphPanel, but only when the morph answers #shouldBeInMorphPanel -- and
-	MenuMorph answers false (only SystemWindow and DialogWindow answer true). A menu
-	opened with #popUpInWorld: is therefore INVISIBLE and unreachable on the headset.
-	Parented to the host it is part of the very morph SRMorphTexture draws, so it
-	just works, in 3D exactly as on the desktop.
-
-	#popUpAt:forHand:in: happily takes any morph as its 'world' -- it only sends
-	#worldBounds and #addMorphFront: -- but Morph>>worldBounds answers the REAL
-	world's bounds, so its own fit-in-the-world clamping is against the wrong
-	rectangle. We redo it here against the host."
+	"Pop up aMenu as a child of aHostMorph at aPoint (world coordinates), clamped so it cannot escape the host. Answer the menu, or nil if there was nothing to show.
+	#popUpAt:forHand:in: clamps against the real world's bounds, not the host's, so it is redone here."
 	| delta |
 	(aMenu isNil or: [aMenu items isEmpty]) ifTrue: [^ nil].
 	aHostMorph world ifNil: [^ nil].
@@ -1181,42 +1239,6 @@ SWAPane class >> unload [
 ]
 
 {
-	#category : #'instance creation',
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:15'
-}
-SWAPane class >> xrMenuOpenAllCodeMap: aMenu [
-	<xrMenu: #(world code) label: 'All Squeak' priority: 340>
-	"Open in the 2D world; the framework promotes the window into 3D.
-	#class rather than #method: with a '*' glob a method-leaf render tiles
-	tens of thousands of nodes."
-	^ self openOnPackageNamed: '*' leafKind: #class
-]
-
-{
-	#category : #'instance creation',
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:15'
-}
-SWAPane class >> xrMenuOpenMorphicCodeMap: aMenu [
-	<xrMenu: #(world code) label: 'Morphic' priority: 330>
-	"Open in the 2D world; the framework promotes the window into 3D.
-	The pragma is only ever scanned by SRMenuRegistry, so this method is
-	inert in an image without SqueakXR."
-	^ self openOnPackageNamed: 'Morphic' leafKind: #method
-]
-
-{
-	#category : #'instance creation',
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:15'
-}
-SWAPane class >> xrMenuOpenSqueakXRCodeMap: aMenu [
-	<xrMenu: #(world code) label: 'SqueakXR' priority: 320>
-	"Open in the 2D world; the framework promotes the window into 3D.
-	The pragma is only ever scanned by SRMenuRegistry, so this method is
-	inert in an image without SqueakXR."
-	^ self openOnPackageNamed: 'SqueakXR' leafKind: #method
-]
-
-{
 	#category : #'xr frame profiling',
 	#'squeak_changestamp' : 'MCPServer 9/17/2026 17:51'
 }
@@ -1371,14 +1393,15 @@ SWAPane >> abandonInvocationTally [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:37'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:19'
 }
 SWAPane >> acceptComment: aText [
 	"Save the edited comment onto the mark currently being edited. No-op if no row is
 	being edited. The mark set notifies all panes so every open Marks editor/list
 	refreshes; comments persist in the global SWAMarkSet (image-resident)."
 	commentEditKey ifNil: [^ self].
-	SWAMarkSet default commentAt: commentEditKey put: aText asString.
+	(self markSetForKey: commentEditKey) ifNil: [^ self].
+	(self markSetForKey: commentEditKey) commentAt: commentEditKey put: aText asString.
 	commentField ifNotNil: [commentField hasUnacceptedEdits: false]
 ]
 
@@ -1411,6 +1434,14 @@ SWAPane >> acquireTestCoverageThenColor [
 			tm coverageStatus: 'Coverage: ', data coveredMethodCount printString,
 				' methods, ', data testNames size printString, ' tests (select a method to see them)'.
 			self refresh]
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:44'
+}
+SWAPane >> activeButtonColor [
+	^ Color h: 210 s: 0.6 v: 0.7
 ]
 
 {
@@ -1510,6 +1541,53 @@ SWAPane >> addCallTraceDataset: aSWACoverage name: aName [
 ]
 
 {
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
+}
+SWAPane >> addCodeViewButtonsTo: aRow [
+	aRow addMorphBack: (self
+		newToggleOn: self get: #codeViewKey set: #switchToCodeView:
+		segments: (self codeViewSpecs collect: [:spec | spec first -> spec second])).
+]
+
+{
+	#category : #'code map - datasets',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
+}
+SWAPane >> addCompositionDataset: aCompositionData name: aName [
+	| tm ds |
+	tm := self treemap.
+	ds := tm addDataset: (SWADataset compositionFrom: aCompositionData named: aName).
+	tm selectDataset: ds.
+	self treemapCoverageStatus: 'Composition (', ds name, '): ',
+		aCompositionData associationCount printString, ' associations'.
+	self refresh.
+	^ ds
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
+}
+SWAPane >> addContextButtonsTo: aRow [
+	"Context toggles; Re-centre, Marks and Tests only show while a context is drawn."
+	| toggle |
+	contextButtons := Dictionary new.
+	#(#(#toggle 'Context' #toggleContext 'Show the selection with what uses it and what it uses')
+	  #(#recentre 'Re-centre' #recentreContext 'Centre the context on the selection')
+	  #(#marks 'Marks' #centreContextOnMarks 'Centre the context on everything marked')
+	  #(#tests 'Tests' #toggleContextTests 'Whether tests count as neighbours')) do: [:spec | | button |
+		button := (self buttonLabelled: spec second action: spec third)
+			target: view;
+			yourself.
+		button setBalloonText: spec fourth.
+		contextButtons at: spec first put: button].
+	toggle := contextButtons at: #toggle.
+	aRow addMorphBack: toggle.
+	self updateContextButtons
+]
+
+{
 	#category : #'code map - datasets',
 	#'squeak_changestamp' : 'MCPServer 7/14/2026 17:39'
 }
@@ -1526,6 +1604,21 @@ SWAPane >> addCoverageDataset: aCoverageData name: aName [
 		(aCoverageData hasInvocationData ifTrue: [' (+call counts)'] ifFalse: ['']).
 	self refresh.
 	^ ds
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
+}
+SWAPane >> addDepthToggleTo: aRow [
+	"The letters are the labels, the spelled-out depths the balloons."
+	| sample |
+	depthToggle := self
+		newToggleOn: self get: #currentDepth set: #setDepth:
+		segments: (self depthOrder collect: [:kind | kind -> ('Depth: ', kind asString capitalized)]).
+	sample := self buttonLabelled: 'X' action: nil.
+	depthToggle icons: self depthLetters font: sample firstSubmorph font.
+	aRow addMorphBack: depthToggle.
 ]
 
 {
@@ -1547,6 +1640,33 @@ SWAPane >> addDuplicationDataset: aDuplicationData name: aName [
 ]
 
 {
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> addFollowButtonsTo: aRow [
+	| spawn |
+	((view respondsTo: #codeViewKey) and: [view codeViewKey notNil]) ifTrue: [
+		spawn := self buttonLabelled: 'Spawn' action: #spawnFollower.
+		spawn setBalloonText: 'Open a second pane that follows this one'.
+		aRow addMorphBack: spawn].
+	followButton := nil.
+	leaderPane ifNil: [^ self].
+	followButton := self buttonLabelled: 'Follow' action: #toggleFollow.
+	followButton setBalloonText: 'Follow the selection, zoom and range of the pane this one was spawned from'.
+	self updateFollowButton.
+	aRow addMorphBack: followButton.
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> addFollower: aPane [
+	followers ifNil: [followers := WeakSet new].
+	followers add: aPane.
+]
+
+{
 	#category : #datasets,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 11:07'
 }
@@ -1560,6 +1680,18 @@ SWAPane >> addGitChurnDataset: aGitChurnData name: aName [
 	self treemapCoverageStatus: ds name, ': ', aGitChurnData summaryString.
 	self refresh.
 	^ ds
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> addPackageHere [
+	"[+] acts on whatever set the list is showing: this map's own packages, or the
+	shared working set when the view has none."
+	^ self packagesShowWorkingSet
+		ifTrue: [self addPackageToWorkingSet]
+		ifFalse: [self addPackageToCodeMap]
 ]
 
 {
@@ -1588,6 +1720,49 @@ SWAPane >> addPackageToCodeMap [
 	root addPackages: glob.
 	self renameCodeRootToItsPackages.
 	self rebuildCodeMap
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> addPackageToWorkingSet [
+	"[+] on a pane with no package set of its own: widen the SHARED working set.
+	Offers every package not already in it, plus free text for globs like 'Morphic*'."
+	| shown candidates choice glob |
+	shown := self packagesListItems asSet.
+	candidates := ((PackageInfo allPackages collect: [:p | p packageName])
+		reject: [:n | shown includes: n]) asSortedCollection asArray.
+	choice := UIManager default
+		chooseFrom: (Array with: 'Glob or comma list...'), candidates
+		values: (Array with: #glob), candidates
+		title: 'Add package to the working set'.
+	choice ifNil: [^ self].
+	glob := choice == #glob
+		ifTrue: [UIManager default request: 'Package glob(s) to add' initialAnswer: '']
+		ifFalse: [choice].
+	(glob isNil or: [glob withBlanksTrimmed isEmpty]) ifTrue: [^ self].
+	SWAPane codeMapWorkingSet:
+		(self packagesListItems asOrderedCollection add: glob withBlanksTrimmed; yourself).
+	self updatePackagesList
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
+}
+SWAPane >> addRangeViewToggleTo: aRow [
+	rangeViewToggle := (self
+		newToggleOn: view get: #rangeView set: #rangeView:
+		segments: {
+			#full -> 'Full picture'.
+			#context -> 'Context: the changes and what reaches them or they reach'.
+			#changes -> 'Changes only'.
+			#live -> 'Live image'})
+		enabledSelector: #canShowRangeView:;
+		icons: self rangeViewIcons font: ((TextStyle named: #DejaVuSansMono) fontOfPointSize: 14);
+		yourself.
+	aRow addMorphBack: rangeViewToggle.
 ]
 
 {
@@ -1703,14 +1878,16 @@ SWAPane >> browseSelected [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:25'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:29'
 }
 SWAPane >> buildBodyRow [
 	"Build the body row into bodyRow: laid out left-to-right so the Marks flap can dock
-	on the LEFT while the view fills the rest on the right. By default BOTH flaps are
-	COLLAPSED, shown as floating tabs over the view edges: a vertical 'Marks' tab on
-	the LEFT (#showMarksTab -> #openMarks) and a horizontal 'Source' tab on the BOTTOM
-	(#showSourceTab -> #openSource). Answers bodyRow."
+	on the LEFT while the view fills the rest on the right. By default EVERY flap is
+	COLLAPSED, shown as a floating tab over a view edge: a vertical 'Marks' tab on the
+	LEFT (#showMarksTab -> #openMarks), a horizontal 'Source' tab on the BOTTOM
+	(#showSourceTab -> #openSource) and a horizontal 'Data' tab on the TOP
+	(#showDataTab -> #openData, only where the view answers #dataPanelFor:).
+	Answers bodyRow."
 	bodyRow := self newChromeRow
 		cellPositioning: #topLeft;
 		vResizing: #spaceFill;
@@ -1719,12 +1896,13 @@ SWAPane >> buildBodyRow [
 	bodyRow addMorphBack: view.
 	self showMarksTab.
 	self showSourceTab.
+	self showDataTab.
 	^ bodyRow
 ]
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 10:54'
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:54'
 }
 SWAPane >> buildCrumbRow [
 	"Build the breadcrumb line: the (width-filling) breadcrumb label plus the
@@ -1736,21 +1914,23 @@ SWAPane >> buildCrumbRow [
 		newInfoLine: self breadcrumbContents
 		font: (TextStyle default fontOfPointSize: 12)
 		color: Color white.
-	fullButton := self iconButtonGraphic: MenuIcons smallFullscreenOnIcon action: #toggleFullScreen.
 	crumbRow := self newChromeRow.
-	crumbRow addMorphBack: breadcrumbMorph; addMorphBack: fullButton.
+	crumbRow addMorphBack: breadcrumbMorph.
+	self showsFullScreenButton ifTrue: [
+		fullButton := self iconButtonGraphic: MenuIcons smallFullscreenOnIcon action: #toggleFullScreen.
+		crumbRow addMorphBack: fullButton].
 	^ crumbRow
 ]
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 8/4/2026 16:08'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
 }
 SWAPane >> buildHeaderRow [
 	"Build the wrapping button bar into headerRow: a generic pane HAMBURGER menu
 	(far left; overflow home for growing actions like Export/Load), then Back/Browse/
 	optional Deselect, then the overlay-gated Data/Tree/Size/Color/Links, then
-	optional Depth and the name-search field. (Marks and Source are NO LONGER header
+	the Depth buttons and the name-search field. (Marks and Source are NO LONGER header
 	buttons -- each is a floating flap tab over the body: Marks vertical on the LEFT,
 	Source horizontal on the BOTTOM; see #buildBodyRow.) Each optional control is
 	gated on the view/overlay actually SUPPORTING it, so a view opts into just the
@@ -1759,6 +1939,8 @@ SWAPane >> buildHeaderRow [
 	Call Tally is no longer a header button: it is a Data-menu generator that pops up
 	a STOP window (see #generateCallTallyDataset / #openTallyStopWindow)."
 	| menuButton ovl |
+	contextButtons := nil.
+	rangeViewToggle := nil.
 	headerRow := self newChromeRow
 		wrapDirection: #topToBottom;
 		vResizing: #shrinkWrap;
@@ -1770,6 +1952,7 @@ SWAPane >> buildHeaderRow [
 	headerRow
 		addMorphBack: (self buttonLabelled: 'Back' action: #zoomOut);
 		addMorphBack: (self buttonLabelled: 'Browse' action: #browseSelected).
+	self addFollowButtonsTo: headerRow.
 	"Deselect: clear the selection so the map shows everything again."
 	(view respondsTo: #selectTileNode:) ifTrue: [
 		headerRow addMorphBack: (self buttonLabelled: 'Deselect' action: #deselect)].
@@ -1780,6 +1963,8 @@ SWAPane >> buildHeaderRow [
 	a property of the PANEL. Gating it on the overlay made the button vanish on
 	exactly the views reached by it -- the timeline and calendar have no overlay, so
 	once you morphed into one there was no way back."
+	((view respondsTo: #codeViewKey) and: [view codeViewKey notNil])
+		ifTrue: [self addCodeViewButtonsTo: headerRow].
 	self showsTreeButton ifTrue: [
 		headerRow addMorphBack: (self buttonLabelled: 'Tree' action: #popUpTreeMenu)].
 	ovl ifNotNil: [
@@ -1787,15 +1972,20 @@ SWAPane >> buildHeaderRow [
 			headerRow addMorphBack: (self buttonLabelled: 'Data' action: #popUpDataMenu)].
 		((ovl respondsTo: #sizeModeOptions) and: [ovl sizeModeOptions notEmpty]) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Size' action: #popUpSizeMenu)].
-		((ovl respondsTo: #colorModeOptions) and: [ovl colorModeOptions notEmpty]) ifTrue: [
+		"#hasColorModeOptions lets a view say so without computing the options, which
+		can mean analysing every shown class (SWAClassDiagram>>colorModeOptions)."
+		((ovl respondsTo: #hasColorModeOptions)
+			ifTrue: [ovl hasColorModeOptions]
+			ifFalse: [(ovl respondsTo: #colorModeOptions) and: [ovl colorModeOptions notEmpty]]) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Color' action: #popUpColorMenu)].
 		(view respondsTo: #decorationMetric) ifTrue: [
 			headerRow addMorphBack: (self buttonLabelled: 'Links' action: #popUpDecorationMenu)]].
-	"Depth: cycle how deep tiles are drawn (only where the view supports leafKind:)."
-	(view respondsTo: #leafKind:) ifTrue: [
-		depthButton := self buttonLabelled: 'Depth: Full' action: #cycleLeafKind.
-		self updateDepthLabel.
-		headerRow addMorphBack: depthButton].
+	"Depth: one segment per level the view offers."
+	(view respondsTo: #leafKind:) ifTrue: [self addDepthToggleTo: headerRow].
+	((view respondsTo: #hasRangeViews) and: [view hasRangeViews])
+		ifTrue: [self addRangeViewToggleTo: headerRow].
+	((view respondsTo: #supportsContext) and: [view supportsContext])
+		ifTrue: [self addContextButtonsTo: headerRow].
 	"Live name-search: dims tiles whose entity name doesn't match what you type."
 	(view respondsTo: #searchFor:) ifTrue: [
 		headerRow addMorphBack: self newSearchField].
@@ -1852,17 +2042,25 @@ SWAPane >> buildMaskFrom: aBaseDataset overlay: anOverlayDataset [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 6/22/2026 16:50'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
 }
 SWAPane >> buttonLabelled: aString action: aSelector [
 	"A header button that sends aSelector to THIS panel when pressed."
-	^ SimpleButtonMorph new
+	^ self padButton: (SimpleButtonMorph new
 		label: aString;
 		color: (Color gray: 0.3);
 		target: self;
 		actionSelector: aSelector;
 		hResizing: #rigid; vResizing: #rigid;
-		yourself
+		yourself)
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
+}
+SWAPane >> buttonPadding [
+	^ 10 @ 6
 ]
 
 {
@@ -1887,6 +2085,22 @@ SWAPane >> chooseJsonFilePrompt: aPromptString [
 ]
 
 {
+	#category : #'marks - persistence',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane >> chooseMarksFileLabelled: aString [
+
+	| name |
+	name := UIManager default
+		chooseFileFrom: self class marksDirectory
+		matching: '*.json'
+		label: aString.
+	(name isNil or: [name isEmpty]) ifTrue: [^ nil].
+	self class noteMarksFile: name.
+	^ name
+]
+
+{
 	#category : #'code map - datasets',
 	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:36'
 }
@@ -1905,6 +2119,14 @@ SWAPane >> chooseMaskOverlayFor: aBaseDataset [
 			selector: #buildMaskFrom:overlay:
 			argumentList: { aBaseDataset. ds }].
 	self popUpMenu: menu
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:25'
+}
+SWAPane >> chromeMorphs [
+	^ {headerRow. breadcrumbMorph owner. selectionPathMorph. runInfoMorph. metaInfoMorph}
 ]
 
 {
@@ -1962,7 +2184,7 @@ SWAPane >> clearCoverage [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:37'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:26'
 }
 SWAPane >> clearMarks [
 	"Clear button: remove the SELECTED marks if any rows are selected, otherwise ALL
@@ -1970,10 +2192,66 @@ SWAPane >> clearMarks [
 	(marksSelectedKeys notNil and: [marksSelectedKeys notEmpty])
 		ifTrue: [
 			SWAMarkSet default removeAll: marksSelectedKeys asArray.
+			SWAMarkSet reviewed removeAll: marksSelectedKeys asArray.
 			marksSelectedKeys := Set new.
 			marksPrimaryIndex := 0.
 			commentEditKey := nil]
 		ifFalse: [SWAMarkSet default clear]
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:35'
+}
+SWAPane >> clearReviewed [
+	"Drop every review sign-off, after confirming -- there is no undo and the set is
+	the record of work already done."
+	SWAMarkSet reviewed isEmpty ifTrue: [^ self flashMarksMessage: 'No reviewed marks'].
+	(UIManager default confirm: 'Clear all ', SWAMarkSet reviewed size printString,
+		' reviewed mark(s)?') ifFalse: [^ self].
+	SWAMarkSet reviewed clear.
+	marksSelectedKeys := Set new.
+	marksPrimaryIndex := 0.
+	reviewedPrimaryIndex := 0.
+	commentEditKey := nil.
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> clearSelectionShownInLeader [
+	keyShownInLeader ifNil: [^ self].
+	keyShownInLeader := nil.
+	leaderPane view showForeignSelectionKey: nil.
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> clickRow: anIndex in: items shifted: shifted controlled: controlled from: previousIndex [
+	"Answers the new primary row. A plain click replaces the selection and reveals the
+	mark in an open view; Ctrl toggles; Shift extends from the previous primary row."
+
+	| key |
+	marksSelectedKeys ifNil: [marksSelectedKeys := Set new].
+	(anIndex between: 1 and: items size) ifFalse: [
+		commentEditKey := nil.
+		self updateCommentField.
+		^ 0].
+	key := items at: anIndex.
+	shifted
+		ifTrue: [self extendSelectionTo: anIndex in: items from: previousIndex]
+		ifFalse: [controlled
+			ifTrue: [(marksSelectedKeys includes: key)
+				ifTrue: [marksSelectedKeys remove: key]
+				ifFalse: [marksSelectedKeys add: key]]
+			ifFalse: [marksSelectedKeys := Set with: key]].
+	commentEditKey := key.
+	self updateCommentField.
+	(shifted or: [controlled]) ifFalse: [self revealMarkInOpenView: key].
+	^ anIndex
 ]
 
 {
@@ -1990,8 +2268,17 @@ SWAPane >> closeTallyStopWindow [
 ]
 
 {
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWAPane >> codeChangedBy: aView [
+	"The views kept for switching share the tree aView just changed."
+	self structureViews do: [:each | each == aView ifFalse: [each codeChanged]].
+]
+
+{
 	#category : #'code map - datasets',
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:24'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
 }
 SWAPane >> codeMapGeneratorEntries [
 	"{ menuLabel. generatorSelector } pairs for the async, on-the-fly dataset
@@ -2016,6 +2303,7 @@ SWAPane >> codeMapGeneratorEntries [
 	(self treemap isKindOf: SWACodeTreemapMorph) ifFalse: [^ #()].
 	entries := OrderedCollection new.
 	entries add: { 'Generate: duplication (clone heat)'. #generateDuplicationDataset }.
+	entries add: { 'Generate: composition (ivar types, static)'. #generateCompositionDataset }.
 	entries add: { 'Generate: test coverage (run related tests)'. #generateCoverageDataset }.
 	liveTally isNil
 		ifTrue: [
@@ -2066,16 +2354,51 @@ SWAPane >> codeRoot [
 ]
 
 {
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
+}
+SWAPane >> codeViewKey [
+	^ (view respondsTo: #codeViewKey) ifTrue: [view codeViewKey]
+]
+
+{
+	#category : #structure,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 14:27'
+}
+SWAPane >> codeViewSpecs [
+	"{ key. label. view class name } for each view of code the pane switches between in place."
+	^ #(#(#codeMap 'Code map' #SWACodeTreemapMorph) #(#classDiagram 'Class diagram' #SWAClassDiagram) #(#browser 'Browser' #SWACodeBrowser) #(#linear 'Linear' #SWACodeLinearView) #(#xrCode 'XR Code' #SWAXRCodeView))
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:55'
+}
+SWAPane >> collapseData [
+	"Collapse the Data flap: remove the row + splitter (and its floating collapse tab)
+	and restore the top 'Data' tab. No-op if not open."
+	(dataRow isNil or: [dataRow owner isNil]) ifTrue: [^ self].
+	flapHost ifNotNil: [:host | host hideFlap: #data].
+	dataSplitter ifNotNil: [dataSplitter delete. dataSplitter := nil].
+	dataRow delete. dataRow := nil.
+	dataCollapseTab ifNotNil: [dataCollapseTab delete. dataCollapseTab := nil].
+	self showDataTab.
+	self layoutChanged
+]
+
+{
 	#category : #'marks - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:07'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> collapseMarks [
 	"Collapse the Marks flap: remove the panel + splitter (and its floating collapse
 	tab) and restore the vertical tab over the view's left edge. Called by the panel's
 	tab. No-op if not open."
-	(marksPanel isNil or: [marksPanel owner isNil]) ifTrue: [^ self].
+	(self isFlap: #marks showing: marksPanel) ifFalse: [^ self].
+	flapHost ifNotNil: [:host | host hideFlap: #marks].
 	marksSplitter ifNotNil: [marksSplitter delete. marksSplitter := nil].
 	marksPanel delete. marksPanel := nil. marksList := nil. commentField := nil.
+	reviewedList := marksTitleMorph := reviewedTitleMorph := nil.
 	marksCollapseTab := nil.
 	self showMarksTab.
 	self layoutChanged
@@ -2083,12 +2406,13 @@ SWAPane >> collapseMarks [
 
 {
 	#category : #'source - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> collapseSource [
 	"Collapse the Source flap: remove the row + splitter (and its floating collapse
 	tab) and restore the bottom 'Source' tab. No-op if not open."
-	(sourceRow isNil or: [sourceRow owner isNil]) ifTrue: [^ self].
+	(self isFlap: #source showing: sourceRow) ifFalse: [^ self].
+	flapHost ifNotNil: [:host | host hideFlap: #source].
 	sourceSplitter ifNotNil: [sourceSplitter delete].
 	sourceRow delete.
 	sourceCollapseTab ifNotNil: [sourceCollapseTab delete. sourceCollapseTab := nil].
@@ -2162,13 +2486,15 @@ SWAPane >> collectInvocationTally [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:37'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:19'
 }
 SWAPane >> commentFieldText [
 	"The comment for the mark currently being edited (primary/last-clicked row), as
 	Text for the PluggableTextMorph."
 	commentEditKey ifNil: [^ Text new].
-	^ (SWAMarkSet default commentAt: commentEditKey) asText
+	^ ((self markSetForKey: commentEditKey)
+		ifNil: [^ Text new]
+		ifNotNil: [:set | set commentAt: commentEditKey]) asText
 ]
 
 {
@@ -2182,6 +2508,16 @@ SWAPane >> copyMarks [
 	picked := self selectedMarkKeys.
 	SWAMarkSet default copyKeysToClipboard: picked.
 	self flashMarksMessage: 'Copied ', picked size printString, ' mark(s)'
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:26'
+}
+SWAPane >> copyReviewed [
+	"Copy the whole reviewed set to the clipboard, one 'key' or 'key  --  comment' per line."
+	SWAMarkSet reviewed copyToClipboard.
+	self flashMarksMessage: 'Copied ', SWAMarkSet reviewed size printString, ' reviewed mark(s)'
 ]
 
 {
@@ -2234,28 +2570,13 @@ SWAPane >> crossReferenceAsDataset: aPeerPanel [
 ]
 
 {
-	#category : #actions,
-	#'squeak_changestamp' : 'MCPServer 7/14/2026 10:16'
+	#category : #chrome,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:32'
 }
-SWAPane >> cycleLeafKind [
-	"Depth button: cycle the view's render depth (leafKind). The default order is
-	Package -> Class -> Category -> Method -> Package (Full/nil omitted; it renders
-	the whole tree at once, which doesn't make sense here). A view may narrow this to
-	its own meaningful depths by answering #leafKindOrder -- e.g. the class diagram
-	cycles just Class <-> Method (classes only vs classes + methods). Only affects
-	rendering; the tree and metric roll-ups are unchanged, so this is cheap to
-	re-apply. If the view is at a depth outside the order, the first press goes to
-	the order's first entry."
-	| order current next |
-	(view respondsTo: #leafKind:) ifFalse: [^ Beeper beep].
-	order := (view respondsTo: #leafKindOrder)
-		ifTrue: [view leafKindOrder]
-		ifFalse: [{ #package. #class. #category. #method }].
-	current := (view respondsTo: #leafKind) ifTrue: [view leafKind] ifFalse: [nil].
-	next := order at: ((order indexOf: current) \\ order size) + 1.
-	view leafKind: next.
-	self updateDepthLabel.
-	self refresh
+SWAPane >> currentDepth [
+	"nil renders the full depth."
+	(view respondsTo: #leafKind) ifFalse: [^ nil].
+	^ view leafKind ifNil: [self depthOrder last]
 ]
 
 {
@@ -2323,16 +2644,25 @@ SWAPane >> datasetNameFor: aPath [
 
 {
 	#category : #'marks - persistence',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 10:22'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
 }
 SWAPane >> defaultMarksFileName [
-	"The suggested file name for Save/Load, in the image directory."
-	^ FileDirectory default fullNameFor: 'swa-marks.json'
+	^ self class marksDirectory fullNameFor: 'swa-marks.json'
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane >> defaultReviewedFileName [
+	"The suggested file name for the reviewed set, in the marks directory. A separate
+	sidecar from swa-marks.json: review sign-offs outlive any one working set."
+	^ self class marksDirectory fullNameFor: 'swa-reviewed.json'
 ]
 
 {
 	#category : #tally,
-	#'squeak_changestamp' : 'MCPServer 7/20/2026 11:23'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
 }
 SWAPane >> delete [
 	"Closing the pane/window MUST tear down any live invocation tally, otherwise the
@@ -2341,7 +2671,44 @@ SWAPane >> delete [
 	tool's ByteSymbol>>refTreeRoots DNU). Uninstall first, then proceed with normal
 	morph deletion."
 	liveTally ifNotNil: [self abandonInvocationTally].
+	self treemap ifNotNil: [:each | each unregisterCrossReferenceLinks].
+	leaderPane ifNotNil: [:leader | leader removeFollower: self].
 	super delete
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:17'
+}
+SWAPane >> depthLetters [
+	"depth kind -> the single capital its quick-jump button shows. Derived, not fixed:
+	#class and #category both start with C, so a later depth takes its first letter
+	that is still free rather than repeating one already used. The balloon spells the
+	depth out, so the letter only has to be unique."
+	| used letters |
+	used := Set new.
+	letters := Dictionary new.
+	self depthOrder do: [:kind |
+		| letter |
+		letter := (kind asString
+			detect: [:char | (used includes: char asUppercase) not]
+			ifNone: [kind asString first]) asUppercase.
+		used add: letter.
+		letters at: kind put: (String with: letter)].
+	^ letters
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:17'
+}
+SWAPane >> depthOrder [
+	"The depths this view offers, in cycle order. A view may narrow the default to its
+	own meaningful ones via #leafKindOrder -- e.g. the class diagram cycles Class <->
+	Method rather than the treemap's four."
+	^ (view notNil and: [view respondsTo: #leafKindOrder])
+		ifTrue: [view leafKindOrder]
+		ifFalse: [{ #package. #class. #category. #method }]
 ]
 
 {
@@ -2377,15 +2744,21 @@ SWAPane >> detailInfoContents [
 
 {
 	#category : #dialogs,
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:35'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:46'
 }
 SWAPane >> dialogHost [
-	"The morph that every pop-up menu and every dialog of this pane must be parented
-	to. The PANE ITSELF -- never the Morphic world. See SWAPane class>>popUp:at:in:
-	for why the world is fatal in XR. Factored out as a hook so a subclass can host
-	its pop-ups somewhere else (e.g. its enclosing window) without touching any call
-	site."
-	^ self
+	"The morph pop-up menus and dialogs are parented to. On an XR container the buttons are on a panel of their own, away from the pane, so there they open in the world, which puts a menu on a panel at the clicking hand (SRPasteUpMorph>>panelTransformFor:in:)."
+	flapHost ifNil: [^ self].
+	^ self world ifNil: [self]
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:25'
+}
+SWAPane >> dockChrome [
+	(headerRow isNil or: [headerRow owner == self]) ifTrue: [^ self].
+	self chromeMorphs reverseDo: [:each | self addMorphFront: each].
 ]
 
 {
@@ -2437,27 +2810,76 @@ SWAPane >> exportCoverage [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 12:33'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
-SWAPane >> extendMarksSelectionTo: anIndex [
-	"SHIFT-click: select the contiguous range of rows between the previous primary row
-	and anIndex (inclusive). With no prior primary, behaves like a single select."
-	| items from to |
-	items := self marksListItems.
-	from := (marksPrimaryIndex isNil or: [marksPrimaryIndex = 0]) ifTrue: [anIndex] ifFalse: [marksPrimaryIndex].
-	to := anIndex.
+SWAPane >> extendSelectionTo: anIndex in: items from: previousIndex [
+
+	| from |
+	from := previousIndex = 0 ifTrue: [anIndex] ifFalse: [previousIndex].
 	marksSelectedKeys := Set new.
-	(from min: to) to: (from max: to) do: [:i |
-		(i between: 1 and: items size) ifTrue: [marksSelectedKeys add: (items at: i)]]
+	(from min: anIndex) to: (from max: anIndex) do: [:i |
+		(i between: 1 and: items size) ifTrue: [marksSelectedKeys add: (items at: i)]].
+]
+
+{
+	#category : #'flaps - host',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:54'
+}
+SWAPane >> flapHost [
+	^ flapHost
+]
+
+{
+	#category : #'flaps - host',
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
+}
+SWAPane >> flapHost: anObject [
+	"With a host the flaps and the header are not docked into the pane but handed over with #showFlap:morph: and #hideFlap:, e.g. to show each on its own panel in XR."
+	flapHost := anObject.
+	self hideMarksTab; hideSourceTab; hideDataTab.
+	flapHost
+		ifNil: [
+			self dockChrome.
+			self showDataTab]
+		ifNotNil: [
+			fullButton ifNotNil: [fullButton delete. fullButton := nil].
+			self handChromeTo: flapHost].
+	self showMarksTab; showSourceTab.
+]
+
+{
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:43'
+}
+SWAPane >> flapState [
+	"Which flaps are open, each with the height it was dragged to; nil while it shrink-wraps."
+	| state |
+	state := Dictionary new.
+	(marksPanel notNil and: [marksPanel owner notNil]) ifTrue: [state at: #marks put: nil].
+	(sourceRow notNil and: [sourceRow owner notNil]) ifTrue: [state at: #source put: sourceRow height].
+	(dataRow notNil and: [dataRow owner notNil]) ifTrue: [
+		state at: #data put: (dataRow vResizing == #rigid ifTrue: [dataRow height])].
+	^ state
 ]
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 10:00'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:32'
 }
 SWAPane >> flashMarksMessage: aString [
 	"Briefly show feedback (e.g. after Copy) in the run-info line."
-	runInfoMorph ifNotNil: [runInfoMorph contents: aString]
+	self showMessage: aString
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:09'
+}
+SWAPane >> focusMarkedLabel [
+
+	^ ((view respondsTo: #focusMarked) and: [view focusMarked])
+		ifTrue: ['<yes>Focus marked']
+		ifFalse: ['<no>Focus marked']
 ]
 
 {
@@ -2470,6 +2892,55 @@ SWAPane >> focusSearchField: evt [
 	searchField ifNil: [^ self].
 	evt hand newKeyboardFocus: searchField.
 	searchField selectAll
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:39'
+}
+SWAPane >> followLeader [
+	"Take over what changed at the leader since the last time: its range, else its zoom
+	and selection. Only changes count, so a pane that went its own way stays there
+	until the leader moves. Following refreshes this pane, which notifies the next pane
+	down the chain."
+	| leaderView key state |
+	(following == true and: [leaderPane notNil and: [leaderPane world notNil]]) ifFalse: [^ self].
+	followingNow == true ifTrue: [^ self].
+	leaderView := leaderPane view.
+	(leaderView respondsTo: #codeViewKey) ifFalse: [^ self].
+	leaderView codeViewKey ifNil: [^ self].
+	key := leaderView selectedNode ifNotNil: [:node | node crossRefKey].
+	state := { leaderView gitChanges. leaderView rangeView. leaderView currentFocus. key }.
+	(followedState notNil
+		and: [followedState first == state first
+		and: [(followedState allButFirst) = (state allButFirst)]]) ifTrue: [^ self].
+	followedState := state.
+	followingNow := true.
+	[view gitChanges == leaderView gitChanges
+		ifFalse: [
+			view takeOverFrom: leaderView.
+			self refreshDataPanel]
+		ifTrue: [
+			(leaderView hasRangeViews and: [view hasRangeViews and: [view rangeView ~~ leaderView rangeView]])
+				ifTrue: [view rangeView: leaderView rangeView].
+			view currentFocus = leaderView currentFocus ifFalse: [view focusOn: leaderView currentFocus].
+			(view selectedNode ifNotNil: [:node | node crossRefKey]) = key ifFalse: [
+				key
+					ifNil: [view selectedNode: nil]
+					ifNotNil: [view selectNodeForKey: key]]].
+		self clearSelectionShownInLeader]
+			ensure: [followingNow := false].
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:39'
+}
+SWAPane >> followPane: aPane [
+	leaderPane := aPane.
+	following := true.
+	followedState := nil.
+	aPane addFollower: self.
 ]
 
 {
@@ -2654,6 +3125,28 @@ SWAPane >> generateCallTraceDataset [
 
 {
 	#category : #'code map - datasets',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
+}
+SWAPane >> generateCompositionDataset [
+	"Data-menu GENERATE: read the ivar types of every class on the map -- from the
+	image, or from git when a commit range is shown -- in a fork, then retain the
+	result as a dataset."
+	| tm classes label |
+	tm := self treemap.
+	tm rootNode ifNil: [^ self].
+	classes := OrderedCollection new.
+	tm rootNode withAllChildrenDo: [:node |
+		(node isKindOf: SWACodeClassNode) ifTrue: [classes add: node theClass]].
+	label := 'Composition ', tm rootNode name.
+	self treemapCoverageStatus: 'Composition: analysing ', classes size printString, ' classes...'.
+	[ | data |
+	  data := SWACompositionData fromClasses: classes named: label.
+	  WorldState addDeferredUIMessage: [self addCompositionDataset: data name: label] ]
+		forkAt: Processor userBackgroundPriority
+]
+
+{
+	#category : #'code map - datasets',
 	#'squeak_changestamp' : 'MCPServer 7/14/2026 17:39'
 }
 SWAPane >> generateCoverageDataset [
@@ -2816,6 +3309,36 @@ SWAPane >> growCoveringTestsPaneBy: deltaPixels [
 ]
 
 {
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> growDataRowBy: deltaPixels [
+	"Grow or shrink the data row, driven by the splitter below it. The row shrink-wraps
+	its contents until dragged, so the first drag also pins it rigid."
+	| newH maxH |
+	dataRow ifNil: [^ self].
+	dataRow owner ifNil: [^ self].
+	maxH := (self height - 140) max: 40.
+	newH := (dataRow height + deltaPixels max: 40) min: maxH.
+	newH = dataRow height ifTrue: [^ self].
+	dataRow vResizing: #rigid; height: newH.
+	self layoutChanged
+]
+
+{
+	#category : #source,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:21'
+}
+SWAPane >> growDetailsPaneBy: deltaPixels [
+	"From the splitter right of the details box. Its width is kept by the box's column."
+	| column |
+	column := (detailsPane ifNil: [^ self]) owner ifNil: [^ self].
+	column width: (((column width + deltaPixels) max: 120) min: 900).
+	sourceRow ifNotNil: [:row | row layoutChanged].
+	self layoutChanged.
+]
+
+{
 	#category : #marks,
 	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:21'
 }
@@ -2829,6 +3352,36 @@ SWAPane >> growMarksPanelBy: deltaPixels [
 	marksPanel width: marksWidth.
 	marksPanel owner ifNotNil: [:r | r layoutChanged].
 	self layoutChanged
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:26'
+}
+SWAPane >> growPackagesListBy: deltaPixels [
+	"Taller (positive = dragging the splitter DOWN) or shorter, from the SWASplitter
+	drag. The marks list below is spaceFill and absorbs the change, so the lower bound
+	is all that keeps a row visible and the upper bound all that keeps the marks list
+	from vanishing."
+	packagesList ifNil: [^ self].
+	packagesHeight := ((packagesHeight ifNil: [84]) + deltaPixels) max: 40.
+	packagesHeight := packagesHeight min: 600.
+	packagesList height: packagesHeight.
+	packagesList owner ifNotNil: [:r | r layoutChanged].
+	self layoutChanged
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> growReviewedListBy: deltaPixels [
+	"Dragging the splitter down (positive) makes the reviewed list shorter."
+
+	reviewedList ifNil: [^ self].
+	reviewedHeight := (((reviewedHeight ifNil: [120]) - deltaPixels) max: 40) min: 600.
+	reviewedList height: reviewedHeight.
+	self layoutChanged.
 ]
 
 {
@@ -2851,6 +3404,32 @@ SWAPane >> growSourceRowBy: deltaPixels [
 ]
 
 {
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:25'
+}
+SWAPane >> handChromeTo: aHost [
+	| column |
+	headerRow ifNil: [^ self].
+	column := self newChromeRow
+		listDirection: #topToBottom;
+		cellPositioning: #topLeft;
+		cellInset: 0;
+		yourself.
+	self chromeMorphs do: [:each | column addMorphBack: each].
+	aHost showFlap: #header morph: column.
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+}
+SWAPane >> hasDataPanel [
+	"Whether the view offers Data flap contents. Like every other optional control,
+	the flap is gated on the view actually supporting it."
+	^ view notNil and: [(view respondsTo: #supportsGitRange) and: [view supportsGitRange]]
+]
+
+{
 	#category : #actions,
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 17:45'
 }
@@ -2865,6 +3444,15 @@ SWAPane >> headerNaturalWidth [
 	inset := 6.
 	margin := 24.
 	^ margin + (headerRow submorphs inject: 0 into: [:sum :m | sum + m width + inset])
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> hideDataTab [
+	"Remove the collapsed 'Data' flap tab (called when the data row opens)."
+	dataTab ifNotNil: [dataTab delete. dataTab := nil]
 ]
 
 {
@@ -2959,6 +3547,28 @@ SWAPane >> importData [
 ]
 
 {
+	#category : #actions,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
+}
+SWAPane >> isFlap: aKey showing: aMorphOrNil [
+	"A hosted flap is mounted in a world only while the host is in one."
+	aMorphOrNil ifNil: [^ false].
+	^ flapHost
+		ifNil: [aMorphOrNil owner notNil]
+		ifNotNil: [:host | host hasFlap: aKey]
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> isSelectedRow: anIndex in: items [
+
+	(anIndex between: 1 and: items size) ifFalse: [^ false].
+	^ marksSelectedKeys notNil and: [marksSelectedKeys includes: (items at: anIndex)]
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 15:55'
 }
@@ -2978,18 +3588,21 @@ SWAPane >> labelForStructureKey: aKey [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:25'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:29'
 }
 SWAPane >> layoutChanged [
 	"After the pane relays out, re-pin every floating flap tab -- none is a layout
 	participant, so each must be repositioned explicitly:
 	  Marks (left):   collapsed tab over the view, open collapse tab over the panel;
-	  Source (bottom): collapsed tab over the view, open collapse tab over the row."
+	  Source (bottom): collapsed tab over the view, open collapse tab over the row;
+	Data (top):      collapsed tab over the view, open collapse tab over the row."
 	super layoutChanged.
 	self positionMarksTab.
 	self positionMarksCollapseTab.
 	self positionSourceTab.
-	self positionSourceCollapseTab
+	self positionSourceCollapseTab.
+	self positionDataTab.
+	self positionDataCollapseTab
 ]
 
 {
@@ -3045,7 +3658,7 @@ SWAPane >> loadDuplicationJson: json name: aName [
 
 {
 	#category : #'code map - datasets',
-	#'squeak_changestamp' : 'MCPServer 8/4/2026 11:03'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
 }
 SWAPane >> loadJsonFile: aPath [
 	"Load the analysis JSON at aPath into this Code Map, dispatching by its format
@@ -3067,6 +3680,9 @@ SWAPane >> loadJsonFile: aPath [
 		ifTrue: [^ self loadDuplicationJson: json name: (self datasetNameFor: aPath)].
 	(format beginsWith: 'SWATopicData')
 		ifTrue: [^ self loadTopicJson: json name: (self datasetNameFor: aPath)].
+	(format beginsWith: 'SWACompositionData')
+		ifTrue: [^ self addCompositionDataset: (SWACompositionData fromJson: json)
+			name: (self datasetNameFor: aPath)].
 	(format beginsWith: 'SWAGitChurnData')
 		ifTrue: [^ self addGitChurnDataset: (SWAGitChurnData fromJson: json)
 			name: (self datasetNameFor: aPath)].
@@ -3075,23 +3691,38 @@ SWAPane >> loadJsonFile: aPath [
 
 {
 	#category : #'marks - persistence',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 10:34'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
 }
 SWAPane >> loadMarks [
 	"Prompt for a JSON marks file and REPLACE the current marks + comments with it.
 	Clears the local selection since the keys change; all panes refresh via notifyPanes.
 	The pattern is a String (';'/CR/LF-separated globs), NOT an Array."
 	| name n |
-	name := UIManager default
-		chooseFileMatching: '*.json'
-		label: 'Load marks from file'.
-	(name isNil or: [name isEmpty]) ifTrue: [^ self].
+	name := self chooseMarksFileLabelled: 'Load marks from file'.
+	name ifNil: [^ self].
 	n := SWAMarkSet default loadFromFile: name.
 	marksSelectedKeys := Set new.
 	marksPrimaryIndex := 0.
 	commentEditKey := nil.
 	self flashMarksMessage: 'Loaded ', n printString,
 		' mark(s) from ', (FileDirectory localNameFor: name)
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane >> loadReviewed [
+	"Prompt for a JSON file and REPLACE the reviewed set + comments with it."
+	| name n |
+	name := self chooseMarksFileLabelled: 'Load reviewed marks from file'.
+	name ifNil: [^ self].
+	n := SWAMarkSet reviewed loadFromFile: name.
+	marksSelectedKeys := Set new.
+	marksPrimaryIndex := 0.
+	commentEditKey := nil.
+	self flashMarksMessage: 'Loaded ', n printString,
+		' reviewed mark(s) from ', (FileDirectory localNameFor: name)
 ]
 
 {
@@ -3134,13 +3765,25 @@ SWAPane >> loadTopicJson: json name: aName [
 ]
 
 {
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> markSetForKey: aKey [
+	"Comments and removal must act on the set that owns the row, not always on #default."
+
+	(SWAMarkSet reviewed includes: aKey) ifTrue: [^ SWAMarkSet reviewed].
+	^ SWAMarkSet default
+]
+
+{
 	#category : #'marks - persistence',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 13:14'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
 }
 SWAPane >> marksBurgerMenu: aMenu [
 	"The 'burger' menu that replaces the Copy/Clear button row. Bundles the
 	clipboard/clear actions together with Save/Load to a JSON sidecar file and
-	'Class diagram of marks' (a live diagram of the marked classes)."
+	'Class diagram of marks' (a live diagram of the marked classes). The reviewed set
+	gets its own section: it is a separate set with its own sidecar file."
 	| n |
 	n := (marksSelectedKeys ifNil: [Set new]) size.
 	aMenu addTitle: 'Marks'.
@@ -3148,23 +3791,33 @@ SWAPane >> marksBurgerMenu: aMenu [
 		ifTrue: [aMenu add: 'Copy selected (', n printString, ')' target: self selector: #copyMarks]
 		ifFalse: [aMenu add: 'Copy all' target: self selector: #copyMarks].
 	aMenu add: 'Clear' target: self selector: #clearMarks.
+	aMenu add: self focusMarkedLabel target: self selector: #toggleFocusMarked.
 	aMenu addLine.
 	aMenu add: 'Class diagram of marks (live)' target: self selector: #openMarksClassDiagram.
+	((view respondsTo: #supportsContext) and: [view supportsContext]) ifTrue: [
+		aMenu add: 'Context of marks' target: view selector: #centreContextOnMarks].
 	aMenu addLine.
 	aMenu add: 'Save to file...' target: self selector: #saveMarks.
 	aMenu add: 'Load from file...' target: self selector: #loadMarks.
+	aMenu addLine.
+	aMenu add: 'Copy reviewed (', SWAMarkSet reviewed size printString, ')'
+		target: self selector: #copyReviewed.
+	aMenu add: 'Clear reviewed' target: self selector: #clearReviewed.
+	aMenu add: 'Save reviewed to file...' target: self selector: #saveReviewed.
+	aMenu add: 'Load reviewed from file...' target: self selector: #loadReviewed.
 	^ aMenu
 ]
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 10:00'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:18'
 }
 SWAPane >> marksChanged [
 	"The global SWAMarkSet changed: flush this view's marked-node cache, repaint the
 	view + its overlay (green borders), and refresh the Marks list panel if shown.
 	Called on every open pane by SWAMarkSet>>notifyPanes."
 	(view respondsTo: #flushMarksCache) ifTrue: [view flushMarksCache].
+	(view respondsTo: #updateReviewMarkers) ifTrue: [view updateReviewMarkers].
 	view ifNotNil: [view changed].
 	((view respondsTo: #overlayMorph) and: [view overlayMorph notNil])
 		ifTrue: [view overlayMorph changed].
@@ -3173,7 +3826,7 @@ SWAPane >> marksChanged [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 13:10'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 18:19'
 }
 SWAPane >> marksDetailsText [
 	"Read-only details for the mark currently being edited (primary/last-clicked row):
@@ -3182,7 +3835,9 @@ SWAPane >> marksDetailsText [
 	pane above the comment editor."
 	| prov |
 	commentEditKey ifNil: [^ 'Select a mark to see where it was made.' asText].
-	prov := SWAMarkSet default provenanceAt: commentEditKey.
+	prov := (self markSetForKey: commentEditKey)
+		ifNil: [^ 'Select a mark to see where it was made.' asText]
+		ifNotNil: [:set | set provenanceAt: commentEditKey].
 	prov ifNil: [^ (commentEditKey, String cr, '(no provenance recorded)') asText].
 	^ (String streamContents: [:s |
 		s nextPutAll: commentEditKey; cr.
@@ -3201,11 +3856,10 @@ SWAPane >> marksDetailsText [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 10:00'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
 SWAPane >> marksListItems [
-	"The list contents for the Marks panel: the global mark keys in mark order
-	(package name / class name / 'ClassName>>selector')."
+
 	^ SWAMarkSet default keys asArray
 ]
 
@@ -3239,31 +3893,20 @@ SWAPane >> marksListMenu: aMenu [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:36'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
-SWAPane >> marksListSelectionAt: index [
-	"Is the Marks row at index part of the multi-selection?"
-	| items |
-	items := self marksListItems.
-	(index between: 1 and: items size) ifFalse: [^ false].
-	^ marksSelectedKeys notNil and: [marksSelectedKeys includes: (items at: index)]
+SWAPane >> marksListSelectionAt: anIndex [
+
+	^ self isSelectedRow: anIndex in: self marksListItems
 ]
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:37'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
-SWAPane >> marksListSelectionAt: index put: aBoolean [
-	"Add/remove the Marks row at index from the multi-selection (shift/ctrl-click)."
-	| items key |
-	items := self marksListItems.
-	(index between: 1 and: items size) ifFalse: [^ self].
-	marksSelectedKeys ifNil: [marksSelectedKeys := Set new].
-	key := items at: index.
-	aBoolean
-		ifTrue: [marksSelectedKeys add: key. commentEditKey := key]
-		ifFalse: [marksSelectedKeys remove: key ifAbsent: []].
-	self updateCommentField
+SWAPane >> marksListSelectionAt: anIndex put: aBoolean [
+
+	self selectRow: anIndex in: self marksListItems put: aBoolean.
 ]
 
 {
@@ -3278,40 +3921,18 @@ SWAPane >> marksPrimaryIndex [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:46'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
 SWAPane >> marksPrimaryIndex: anIndex shifted: shifted controlled: controlled [
-	"Selection semantics for the Marks list (AlternatePluggableListMorphOfMany):
-	 - PLAIN click: replace the selection with just this row.
-	 - CTRL click: toggle this row in/out of the selection.
-	 - SHIFT click: extend the selection as a range from the previous primary row.
-	The clicked row becomes primary and its comment loads into the editor. On a PLAIN
-	click we also try to REVEAL the mark in an already-open view of its recorded kind+scope
-	(select the node so its source shows) -- like clicking the node itself. We never spawn
-	a new window here; that is reserved for the explicit 'Show in a view' menu entry.
 
-	Ctrl+click arrives here as #controlled:true because the global SWAMarksClickFilter
-	rewrites the VM's emulated Ctrl+click (yellow button) back into a real Ctrl+Red
-	left-click before dispatch (requires Morph metaMenuForAll to be OFF)."
-	| items key |
-	items := self marksListItems.
-	marksSelectedKeys ifNil: [marksSelectedKeys := Set new].
-	(anIndex between: 1 and: items size) ifFalse: [
-		marksPrimaryIndex := 0. commentEditKey := nil.
-		self updateCommentField. marksList ifNotNil: [marksList changed]. ^ self].
-	key := items at: anIndex.
-	shifted
-		ifTrue: [self extendMarksSelectionTo: anIndex]
-		ifFalse: [controlled
-			ifTrue: [(marksSelectedKeys includes: key)
-				ifTrue: [marksSelectedKeys remove: key ifAbsent: []]
-				ifFalse: [marksSelectedKeys add: key]]
-			ifFalse: [marksSelectedKeys := Set with: key]].
-	marksPrimaryIndex := anIndex.
-	commentEditKey := key.
-	self updateCommentField.
-	(shifted not and: [controlled not]) ifTrue: [self revealMarkInOpenView: key].
-	marksList ifNotNil: [marksList changed]
+	marksPrimaryIndex := self
+		clickRow: anIndex
+		in: self marksListItems
+		shifted: shifted
+		controlled: controlled
+		from: self marksPrimaryIndex.
+	reviewedPrimaryIndex := 0.
+	self refreshMarksLists.
 ]
 
 {
@@ -3342,7 +3963,7 @@ SWAPane >> metaInfoContents [
 
 {
 	#category : #structure,
-	#'squeak_changestamp' : 'MCPServer 7/20/2026 12:56'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
 }
 SWAPane >> morphViewInto: aViewMorph [
 	"Replace the panel's inner view with aViewMorph and rebuild the chrome around it,
@@ -3355,14 +3976,17 @@ SWAPane >> morphViewInto: aViewMorph [
 	| oldView |
 	oldView := view.
 	oldView ifNotNil: [oldView delete].  "detach from this panel; morph object survives"
+	"Hosted flaps belong to the old view; #switchToCodeView: reopens them for the new one."
+	flapHost ifNotNil: [:host | host hideFlaps].
 	self removeAllMorphs.
 	"Drop references to the old chrome morphs so setView: rebuilds them cleanly."
 	headerRow := breadcrumbMorph := selectionPathMorph := metaInfoMorph := runInfoMorph := nil.
 	sourceMorph := detailsPane := detailsTitle := sourceRow := nil.
 	coveringTestsPane := coveringTestsTitle := sourceSplitter := nil.
-	depthButton := fullButton := nil.
+	depthToggle := fullButton := nil.
 	bodyRow := marksPanel := marksList := marksButton := nil.
 	marksSplitter := commentField := nil.
+	reviewedList := marksTitleMorph := reviewedTitleMorph := nil.
 	self setView: aViewMorph.
 	self layoutChanged.
 	aViewMorph changed
@@ -3385,6 +4009,14 @@ SWAPane >> newChromeRow [
 		hResizing: #spaceFill;
 		vResizing: #shrinkWrap;
 		yourself
+]
+
+{
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:41'
+}
+SWAPane >> newCodeView: aKey [
+	^ (Smalltalk at: (self codeViewSpecs detect: [:each | each first == aKey]) third) new
 ]
 
 {
@@ -3427,6 +4059,36 @@ SWAPane >> newCoveringTestsPane [
 	column addMorphBack: coveringTestsTitle; addMorphBack: list.
 	coveringTestsColumn := column.
 	^ column
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:42'
+}
+SWAPane >> newDataRow [
+	"The data row: the view's own controls, plus an empty strip beneath them for the
+	floating collapse tab. Centred on the bottom edge of a ONE-LINE row that tab would
+	sit on top of the fields; over the Source pane it covers nothing, so only this
+	flap needs the strip."
+	| row handleStrip |
+	row := Morph new
+		color: (Color gray: 0.15);
+		layoutPolicy: TableLayout new;
+		listDirection: #topToBottom;
+		cellPositioning: #topLeft;
+		cellInset: 0;
+		hResizing: #spaceFill;
+		vResizing: #shrinkWrap;
+		yourself.
+	handleStrip := Morph new
+		color: Color transparent;
+		hResizing: #spaceFill;
+		vResizing: #rigid;
+		height: 24;
+		yourself.
+	row addMorphBack: (view dataPanelFor: self).
+	row addMorphBack: handleStrip.
+	^ row
 ]
 
 {
@@ -3532,11 +4194,13 @@ SWAPane >> newMarksCollapseButton [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 9/17/2026 11:24'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:35'
 }
 SWAPane >> newMarksPanel [
-	"Build the left-hand Marks panel. The content column (burger-menu row, then a
-	MULTI-SELECT list of the global mark keys, then a comment editor) fills the WHOLE
+	"Build the left-hand Marks panel. The content column (burger-menu row, then the
+	Packages section, then a
+	MULTI-SELECT list of the global mark keys and one of the review sign-offs, each
+	under a title row with its count and a Load button, then a comment editor) fills the WHOLE
 	panel width; the vertical 'Marks' collapse tab (#newMarksCollapseButton) FLOATS
 	over the content's left edge, overlapping into the list rather than taking its own
 	column, and is centred vertically by #positionMarksCollapseTab. Clicking the tab
@@ -3567,6 +4231,20 @@ SWAPane >> newMarksPanel [
 		keystroke: nil.
 	marksList
 		hResizing: #spaceFill; vResizing: #spaceFill;
+		color: Color white;
+		textColor: Color black.
+	reviewedList := SWAMarksListMorph
+		on: self
+		list: #reviewedListItems
+		primarySelection: #reviewedPrimaryIndex
+		changePrimarySelection: #reviewedPrimaryIndex:shifted:controlled:
+		listSelection: #reviewedListSelectionAt:
+		changeListSelection: #reviewedListSelectionAt:put:
+		menu: #reviewedListMenu:
+		keystroke: nil.
+	reviewedList
+		hResizing: #spaceFill; vResizing: #rigid;
+		height: (reviewedHeight ifNil: [reviewedHeight := 120]);
 		color: Color white;
 		textColor: Color black.
 	detailsTitleMorph := StringMorph new
@@ -3607,7 +4285,23 @@ SWAPane >> newMarksPanel [
 		yourself.
 	column
 		addMorphBack: burgerRow;
+		addMorphBack: self newPackagesSection;
+		addMorphBack: (SWASplitter horizontal
+			resizeAction: [:d | self growPackagesListBy: d];
+			yourself);
+		addMorphBack: (self
+			newMarksSectionRow: (marksTitleMorph := self newMarksSectionTitle)
+			load: #loadMarks
+			balloon: 'Load marks from a JSON file');
 		addMorphBack: marksList;
+		addMorphBack: (SWASplitter horizontal
+			resizeAction: [:d | self growReviewedListBy: d];
+			yourself);
+		addMorphBack: (self
+			newMarksSectionRow: (reviewedTitleMorph := self newMarksSectionTitle)
+			load: #loadReviewed
+			balloon: 'Load review sign-offs from a JSON file');
+		addMorphBack: reviewedList;
 		addMorphBack: detailsTitleMorph;
 		addMorphBack: marksDetailsMorph;
 		addMorphBack: commentTitle;
@@ -3630,6 +4324,42 @@ SWAPane >> newMarksPanel [
 
 {
 	#category : #'marks - flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> newMarksSectionRow: aTitleMorph load: aSelector balloon: aString [
+
+	| load row |
+	load := self buttonLabelled: 'Load' action: aSelector.
+	load setBalloonText: aString.
+	row := Morph new
+		color: (Color gray: 0.12);
+		layoutPolicy: TableLayout new;
+		listDirection: #leftToRight;
+		vResizing: #shrinkWrap; hResizing: #spaceFill;
+		cellInset: 3;
+		wrapCentering: #center; cellPositioning: #leftCenter;
+		yourself.
+	^ row
+		addMorphBack: aTitleMorph;
+		addMorphBack: load;
+		yourself
+]
+
+{
+	#category : #'marks - flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> newMarksSectionTitle [
+
+	^ StringMorph new
+		font: (TextStyle default fontOfPointSize: 10);
+		color: (Color gray: 0.7);
+		hResizing: #spaceFill; vResizing: #rigid;
+		yourself
+]
+
+{
+	#category : #'marks - flap',
 	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:18'
 }
 SWAPane >> newMarksTab [
@@ -3637,6 +4367,86 @@ SWAPane >> newMarksTab [
 	the flap. Floating flags (#disableTableLayout: true, #rigid) are set by the generic
 	builder; it is positioned by #positionMarksTab over the treemap's left edge."
 	^ self newVerticalMarksTabOn: #openMarks balloon: 'Show Marks'
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> newPackagesSection [
+	"The Packages section at the top of the Marks panel: a title row carrying the count
+	and [+] / [-], then the list of packages the map is showing.
+
+	The package set used to be reachable only through the pane's burger menu, so the
+	scope of everything on screen was invisible. Height is rigid: this is a short list
+	that must not compete with the marks below it for the panel.
+
+	Every action is a button, not just a menu item: right-click menus are awkward in
+	the XR Morphic world, so the list has to be operable by pointing alone. The buttons
+	get their own row because title plus buttons needs 281pt against a 260pt panel."
+	| column titleRow buttonRow plus minus reset default |
+	packagesTitleMorph := StringMorph new
+		contents: 'Packages';
+		font: (TextStyle default fontOfPointSize: 10);
+		color: (Color gray: 0.7);
+		hResizing: #spaceFill; vResizing: #rigid;
+		yourself.
+	plus := self buttonLabelled: '+' action: #addPackageHere.
+	plus setBalloonText: 'Add a package'.
+	minus := self buttonLabelled: '-' action: #removePackageHere.
+	minus setBalloonText: 'Remove the selected package'.
+	reset := self buttonLabelled: 'Reset' action: #resetPackagesHere.
+	reset setBalloonText: 'Back to the stored working set'.
+	default := self buttonLabelled: 'Default' action: #savePackagesHere.
+	default setBalloonText: 'Make this package list the default every new map opens on'.
+	titleRow := Morph new
+		color: (Color gray: 0.12);
+		layoutPolicy: TableLayout new;
+		listDirection: #leftToRight;
+		vResizing: #shrinkWrap; hResizing: #spaceFill;
+		cellInset: 3;
+		wrapCentering: #center; cellPositioning: #leftCenter;
+		yourself.
+	titleRow addMorphBack: packagesTitleMorph.
+	buttonRow := Morph new
+		color: (Color gray: 0.12);
+		layoutPolicy: TableLayout new;
+		listDirection: #leftToRight;
+		vResizing: #shrinkWrap; hResizing: #spaceFill;
+		cellInset: 3;
+		wrapCentering: #center; cellPositioning: #leftCenter;
+		yourself.
+	buttonRow
+		addMorphBack: plus;
+		addMorphBack: minus;
+		addMorphBack: reset;
+		addMorphBack: default.
+	packagesList := PluggableListMorph
+		on: self
+		list: #packagesListItems
+		selected: #packagesIndex
+		changeSelected: #packagesIndex:
+		menu: #packagesListMenu:
+		keystroke: nil.
+	packagesList
+		hResizing: #spaceFill; vResizing: #rigid;
+		height: (packagesHeight ifNil: [packagesHeight := 84]);
+		color: Color white;
+		textColor: Color black.
+	column := Morph new
+		color: (Color gray: 0.12);
+		layoutPolicy: TableLayout new;
+		listDirection: #topToBottom;
+		cellPositioning: #topLeft;
+		cellInset: 2;
+		hResizing: #spaceFill; vResizing: #shrinkWrap;
+		yourself.
+	column
+		addMorphBack: titleRow;
+		addMorphBack: buttonRow;
+		addMorphBack: packagesList.
+	self updatePackagesList.
+	^ column
 ]
 
 {
@@ -3674,15 +4484,18 @@ SWAPane >> newSearchField [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 6/22/2026 16:51'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
 }
 SWAPane >> newSourceMorph [
-	"A read-only, syntax-highlighted code pane. Its MODEL is the view morph, so the
-	view's #aboutToStyle: drives Shout highlighting in the right class context."
+	"A syntax-highlighted code pane on the view. Cmd+S saves through the view, which
+	refuses anything that is not the live image's source.
+	Wrapping is on: unwrapped, a paragraph keeps the width of its unstyled text, and
+	Shout's bold selector then breaks inside the word."
 	| tm |
-	tm := PluggableTextMorphPlus on: view text: nil accept: nil.
+	tm := PluggableTextMorphPlus on: view text: #sourceFlapText accept: #acceptSource:notifying:.
 	tm useDefaultStyler.
 	tm
+		wrapFlag: true;
 		hResizing: #spaceFill;
 		vResizing: #rigid;
 		height: 220;
@@ -3692,7 +4505,7 @@ SWAPane >> newSourceMorph [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:22'
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:20'
 }
 SWAPane >> newSourceRow [
 	"The bottom (Show-mode) area: a left-to-right row. For the Code Map (which has
@@ -3712,7 +4525,10 @@ SWAPane >> newSourceRow [
 		height: 220;
 		yourself.
 	(view respondsTo: #detailInfoString) ifTrue: [
-		row addMorphBack: self newDetailsPane].
+		row addMorphBack: self newDetailsPane.
+		row addMorphBack: (SWASplitter vertical
+			resizeAction: [:delta | self growDetailsPaneBy: delta];
+			yourself)].
 	sourceMorph hResizing: #spaceFill; vResizing: #spaceFill.
 	row addMorphBack: sourceMorph.
 	(view isKindOf: SWACodeTreemapMorph) ifTrue: [
@@ -3721,6 +4537,23 @@ SWAPane >> newSourceRow [
 			yourself).
 		row addMorphBack: self newCoveringTestsPane].
 	^ row
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
+}
+SWAPane >> newToggleOn: anObject get: aGetter set: aSetter segments: someAssociations [
+	"A SWASegmentedToggle in the header's font and button height."
+	| sample toggle |
+	sample := self buttonLabelled: 'X' action: nil.
+	toggle := SWASegmentedToggle new
+		target: anObject getSelector: aGetter setSelector: aSetter;
+		font: sample firstSubmorph font color: sample firstSubmorph color;
+		segments: someAssociations;
+		yourself.
+	toggle extent: toggle width @ sample height.
+	^ toggle
 ]
 
 {
@@ -3772,6 +4605,41 @@ SWAPane >> nextCallTraceName [
 ]
 
 {
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> notifyFollowers [
+	followers ifNil: [^ self].
+	followers do: [:each | each world ifNotNil: [each followLeader]].
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:55'
+}
+SWAPane >> openData [
+	"Open the Data flap: hide the top tab and dock the data row ABOVE the body row,
+	with a draggable horizontal SWASplitter below it. A 'Data' collapse tab floats
+	over the row's BOTTOM edge -- the edge facing the view, mirroring Source."
+	self hasDataPanel ifFalse: [^ self].
+	(dataRow notNil and: [dataRow owner notNil]) ifTrue: [^ self].
+	self hideDataTab.
+	dataRow := self newDataRow.
+	flapHost ifNotNil: [:host |
+		host showFlap: #data morph: dataRow.
+		^ self layoutChanged].
+	dataSplitter := SWASplitter horizontal
+		resizeAction: [:delta | self growDataRowBy: delta];
+		yourself.
+	"Inserted before bodyRow, so the pane reads header / data / view top to bottom."
+	self addMorph: dataSplitter inFrontOf: bodyRow.
+	self addMorph: dataRow inFrontOf: dataSplitter.
+	dataCollapseTab := self newFlapTabLabelled: 'Data' on: #collapseData balloon: 'Hide data source' edge: #top.
+	self addMorphFront: dataCollapseTab.
+	self layoutChanged
+]
+
+{
 	#category : #'instance creation',
 	#'squeak_changestamp' : 'MCPServer 8/3/2026 18:58'
 }
@@ -3799,21 +4667,27 @@ SWAPane >> openInWindowLabeled: aString bounds: aRectangle [
 
 {
 	#category : #'marks - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 11:09'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> openMarks [
 	"Open the Marks flap: hide the vertical tab and slide the full Marks panel in at
 	the LEFT of the body row, with a draggable SWASplitter between it and the view.
 	No-op if already open. The panel's title acts as the collapse control (#collapseMarks)."
-	(marksPanel notNil and: [marksPanel owner notNil]) ifTrue: [^ self].
-	self hideMarksTab.
+	(self isFlap: #marks showing: marksPanel) ifTrue: [^ self].
+	flapHost ifNil: [self hideMarksTab].
 	marksPanel := self newMarksPanel.
-	marksSplitter := SWASplitter vertical
-		resizeAction: [:delta | self growMarksPanelBy: delta];
-		yourself.
-	"Front-to-back: [marks panel | splitter | view]."
-	bodyRow addMorphFront: marksSplitter.
-	bodyRow addMorphFront: marksPanel.
+	flapHost
+		ifNil: [
+			marksSplitter := SWASplitter vertical
+				resizeAction: [:delta | self growMarksPanelBy: delta];
+				yourself.
+			"Front-to-back: [marks panel | splitter | view]."
+			bodyRow addMorphFront: marksSplitter.
+			bodyRow addMorphFront: marksPanel]
+		ifNotNil: [:host |
+			marksCollapseTab ifNotNil: [:tab | tab delete].
+			marksCollapseTab := nil.
+			host showFlap: #marks morph: marksPanel].
 	self updateMarksList.
 	self layoutChanged
 ]
@@ -3854,24 +4728,27 @@ SWAPane >> openPaneMenu [
 
 {
 	#category : #'source - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> openSource [
 	"Open the Source flap: hide the bottom tab and dock the source row at the BOTTOM of
 	the pane, with a draggable horizontal SWASplitter above it (drag UP to grow). A
 	'Source' collapse tab floats over the row's TOP edge (#collapseSource). No-op if
 	already open. Loads the current selection's source, details and provenance."
-	(sourceRow notNil and: [sourceRow owner notNil]) ifTrue: [^ self].
-	self hideSourceTab.
+	(self isFlap: #source showing: sourceRow) ifTrue: [^ self].
+	flapHost ifNil: [self hideSourceTab].
 	sourceRow ifNil: [sourceRow := self newSourceRow].
-	sourceSplitter ifNil: [
-		sourceSplitter := SWASplitter horizontal
-			resizeAction: [:delta | self growSourceRowBy: delta negated];
-			yourself].
-	self addMorphBack: sourceSplitter.
-	self addMorphBack: sourceRow.
-	sourceCollapseTab := self newFlapTabLabelled: 'Source' on: #collapseSource balloon: 'Hide source' edge: #bottom.
-	self addMorphFront: sourceCollapseTab.
+	flapHost
+		ifNil: [
+			sourceSplitter ifNil: [
+				sourceSplitter := SWASplitter horizontal
+					resizeAction: [:delta | self growSourceRowBy: delta negated];
+					yourself].
+			self addMorphBack: sourceSplitter.
+			self addMorphBack: sourceRow.
+			sourceCollapseTab := self newFlapTabLabelled: 'Source' on: #collapseSource balloon: 'Hide source' edge: #bottom.
+			self addMorphFront: sourceCollapseTab]
+		ifNotNil: [:host | host showFlap: #source morph: sourceRow].
 	self updateSource.
 	self updateDetails.
 	self updateCoveringTests.
@@ -3923,8 +4800,89 @@ SWAPane >> openTallyStopWindow [
 ]
 
 {
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:21'
+}
+SWAPane >> packagesIndex [
+	^ packagesIndex ifNil: [0]
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:22'
+}
+SWAPane >> packagesIndex: anIndex [
+	"Row clicked. Selecting is the pane's business, navigating is the view's:
+	#revealPackageNode: is a no-op unless the view has somewhere to go."
+	| name node |
+	packagesIndex := anIndex.
+	self changed: #packagesIndex.
+	anIndex = 0 ifTrue: [^ self].
+	name := self packagesListItems at: anIndex ifAbsent: [^ self].
+	node := (view respondsTo: #keyIndex)
+		ifTrue: [view keyIndex at: name ifAbsent: [nil]]
+		ifFalse: [nil].
+	node ifNotNil: [view revealPackageNode: node]
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> packagesListItems [
+	"The packages this map is actually showing. Empty for a view with no code root,
+	which is what keeps the section collapsed for non-code views."
+	| root |
+	root := self codeRoot
+		ifNil: [^ (SWACodeRootNode globsFrom: SWAPane codeMapWorkingSet)
+			asSortedCollection asArray].
+	^ root packageNames asSortedCollection asArray
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:06'
+}
+SWAPane >> packagesListMenu: aMenu [
+	"Right-click menu for the Packages list. The working-set actions live here rather
+	than on buttons: they change what EVERY new map opens on, not just this one."
+	aMenu addTitle: (self packagesShowWorkingSet ifTrue: ['Working set'] ifFalse: ['Packages']).
+	aMenu add: 'Add...' target: self selector: #addPackageHere.
+	self selectedPackageName ifNotNil: [:n |
+		aMenu add: 'Remove ', n target: self selector: #removePackageHere].
+	aMenu addLine.
+	aMenu add: 'Reset' target: self selector: #resetPackagesHere.
+	aMenu add: 'Set as default working set' target: self selector: #savePackagesHere.
+	^ aMenu
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> packagesShowWorkingSet [
+	"True when this pane has no package set of its own and the list therefore shows the
+	SHARED working set. Views other than the Code Map still rest on it -- the allocation
+	tracer traces its classes, the trace instruments its methods -- so hiding it there
+	hid the very thing that decided what was measured."
+	^ self codeRoot isNil
+]
+
+{
+	#category : #building,
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 10:47'
+}
+SWAPane >> padButton: aButton [
+	| label |
+	label := aButton firstSubmorph.
+	aButton extent: label extent + (2 * self buttonPadding).
+	label position: aButton center - (label extent // 2).
+	^ aButton
+]
+
+{
 	#category : #'pane menu',
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 17:47'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
 }
 SWAPane >> paneMenu: aMenu [
 	"The generic per-pane overflow menu, opened from the hamburger icon at the FAR
@@ -3941,6 +4899,11 @@ SWAPane >> paneMenu: aMenu [
 		aMenu add: 'Remove package...' target: self selector: #removePackageFromCodeMap.
 		aMenu add: 'Set as default working set' target: self selector: #saveCodeMapWorkingSet.
 		aMenu add: 'Reset to default working set' target: self selector: #resetCodeMapToWorkingSet].
+	(view respondsTo: #datasets) ifTrue: [
+		(view datasets select: [:each | each source respondsTo: #writeToFile:]) ifNotEmpty: [:saveable |
+			aMenu addLine.
+			saveable do: [:each |
+				aMenu add: 'Save data: ', each name, '...' target: self selector: #saveDataset: argument: each]]].
 	aMenu addLine.
 	aMenu add: 'Remove all instrumentation wrappers'
 		target: self selector: #cleanupAllWrappers.
@@ -4075,6 +5038,26 @@ SWAPane >> popUpTreeMenu [
 ]
 
 {
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> positionDataCollapseTab [
+	"Pin the OPEN row's 'Data' collapse tab, centred on the BOTTOM edge of the data
+	row, so it overlaps the row content."
+	dataRow ifNil: [^ self].
+	self positionFlapTab: dataCollapseTab onEdge: #bottom of: dataRow
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> positionDataTab [
+	"Pin the collapsed 'Data' flap tab, centred on the TOP edge of the view."
+	self positionFlapTab: dataTab onEdge: #top of: view
+]
+
+{
 	#category : #'as yet unclassified',
 	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:18'
 }
@@ -4202,8 +5185,22 @@ SWAPane >> provenanceList [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:34'
+}
+SWAPane >> rangeViewIcons [
+	"DejaVu Sans Mono has these; the header font has none of them."
+	^ Dictionary new
+		at: #full put: (String with: (Character value: 16r25A3));
+		at: #context put: (String with: (Character value: 16r25CE));
+		at: #changes put: (String with: (Character value: 16r0394));
+		at: #live put: (String with: (Character value: 16r25CF));
+		yourself
+]
+
+{
 	#category : #'code map - working set',
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 17:46'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWAPane >> rebuildCodeMap [
 	"Re-tile this code map after its root's package set changed. Node building + layout
@@ -4218,9 +5215,10 @@ SWAPane >> rebuildCodeMap [
 	('Code map: ', root name) displayProgressFrom: 0 to: total during: [:bar |
 		bar value: 'Building nodes + counting LOC...'.
 		done := 0.
-		root prewarmDo: [:n |
-			done := done + 1.
-			(done \\ 64 = 0) ifTrue: [bar value: done]].
+		SWAMethodInfoCache batchDuring: [
+			root prewarmDo: [:n |
+				done := done + 1.
+				(done \\ 64 = 0) ifTrue: [bar value: done]]].
 		tm setRoot: root.
 		bar value: 'Laying out treemap...'.
 		tm layoutProgress: [:n |
@@ -4230,26 +5228,50 @@ SWAPane >> rebuildCodeMap [
 		tm layoutProgress: nil.
 		bar value: total].
 	self updateCodeMapWindowLabel.
+	self updatePackagesList.
 	self refresh.
 	tm changed
 ]
 
 {
 	#category : #actions,
-	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:01'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
 }
 SWAPane >> refresh [
 	"Re-pull all label strings from the view and reload the source + details +
 	covering-tests panes (if shown). The view calls this after any selection/zoom
-	change. The info area is TWO lines: line 1 = generic whole-run info
-	(#runInfoMorph), line 2 = current-selection info (#metaInfoMorph)."
+	change, so it is also where linked panes hear about it."
 	breadcrumbMorph ifNotNil: [breadcrumbMorph contents: self breadcrumbContents].
 	selectionPathMorph ifNotNil: [selectionPathMorph contents: (self selectionPathContents ifNil: [''])].
 	runInfoMorph ifNotNil: [runInfoMorph contents: (self runInfoContents ifNil: [''])].
 	metaInfoMorph ifNotNil: [metaInfoMorph contents: (self selectionInfoContents ifNil: [''])].
 	self updateSource.
 	self updateDetails.
-	self updateCoveringTests
+	self updateCoveringTests.
+	self showSelectionInLeader.
+	self notifyFollowers.
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> refreshDataPanel [
+	"Reload every combo in the open data row from the view, for when the view changed
+	the values itself."
+	(dataRow isNil or: [dataRow owner isNil]) ifTrue: [^ self].
+	dataRow allMorphsDo: [:m |
+		(m isKindOf: SWAComboFieldMorph) ifTrue: [m refresh]]
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> refreshMarksLists [
+
+	marksList ifNotNil: [marksList changed].
+	reviewedList ifNotNil: [reviewedList changed].
 ]
 
 {
@@ -4260,6 +5282,14 @@ SWAPane >> refreshMorphPanel [
 	"Re-measure and repaint the SRMorphPanel showing this pane in XR; no-op elsewhere.
 	See SWAPane class>>refreshMorphPanelFor:."
 	self class refreshMorphPanelFor: self
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> removeFollower: aPane [
+	followers ifNotNil: [followers remove: aPane ifAbsent: []].
 ]
 
 {
@@ -4284,25 +5314,70 @@ SWAPane >> removePackageFromCodeMap [
 ]
 
 {
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> removePackageHere [
+	^ self packagesShowWorkingSet
+		ifTrue: [self removeSelectedPackageFromWorkingSet]
+		ifFalse: [self removeSelectedPackage]
+]
+
+{
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:37'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
 SWAPane >> removeSelectedMark [
-	"Remove the currently multi-selected marks (globally). Falls back to the primary
-	row if the multi-selection is empty."
+
 	| picked |
 	picked := (marksSelectedKeys notNil and: [marksSelectedKeys notEmpty])
 		ifTrue: [marksSelectedKeys asArray]
-		ifFalse: [
-			| items idx |
-			items := self marksListItems.
-			idx := self marksPrimaryIndex.
-			(idx between: 1 and: items size) ifTrue: [{ items at: idx }] ifFalse: [#()]].
+		ifFalse: [commentEditKey ifNil: [#()] ifNotNil: [:key | {key}]].
 	picked isEmpty ifTrue: [^ self].
 	SWAMarkSet default removeAll: picked.
+	SWAMarkSet reviewed removeAll: picked.
 	marksSelectedKeys := Set new.
 	marksPrimaryIndex := 0.
-	commentEditKey := nil
+	reviewedPrimaryIndex := 0.
+	commentEditKey := nil.
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:22'
+}
+SWAPane >> removeSelectedPackage [
+	"[-] in the Packages list. Refuses to empty the map, same as
+	#removePackageFromCodeMap -- a treemap of nothing is a bug report waiting to happen."
+	| root name |
+	root := self codeRoot ifNil: [^ self].
+	name := self selectedPackageName ifNil: [
+		^ self treemapCoverageStatus: 'Packages: select a package first'].
+	root packageNames size <= 1 ifTrue: [
+		^ self treemapCoverageStatus: 'Packages: cannot remove the last package'].
+	root removePackages: name.
+	packagesIndex := 0.
+	self renameCodeRootToItsPackages.
+	self rebuildCodeMap
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> removeSelectedPackageFromWorkingSet [
+	"[-] on a pane with no package set of its own. Refuses to empty the working set --
+	every tool that rests on it would then measure nothing."
+	| name items |
+	name := self selectedPackageName ifNil: [
+		^ self treemapCoverageStatus: 'Working set: select a package first'].
+	items := self packagesListItems asOrderedCollection.
+	items size <= 1 ifTrue: [
+		^ self treemapCoverageStatus: 'Working set: cannot remove the last package'].
+	items remove: name ifAbsent: [].
+	SWAPane codeMapWorkingSet: items.
+	packagesIndex := 0.
+	self updatePackagesList
 ]
 
 {
@@ -4405,6 +5480,42 @@ SWAPane >> resetCodeMapToWorkingSet [
 ]
 
 {
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> resetPackagesHere [
+	"Reset means 'back one level'. For a map with its own packages that is the stored
+	working set; for the working set itself there is nowhere left to go but the
+	shipped default."
+	self packagesShowWorkingSet ifFalse: [^ self resetCodeMapToWorkingSet].
+	SWAPane codeMapWorkingSet: SWAPane defaultCodeMapWorkingSet.
+	packagesIndex := 0.
+	self updatePackagesList.
+	^ self treemapCoverageStatus:
+		'Working set reset: ', SWAPane codeMapWorkingSet
+]
+
+{
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:43'
+}
+SWAPane >> restoreFlapState: aDictionary [
+	"The flaps are rebuilt for the current view, which need not support all of them."
+	((aDictionary includesKey: #marks) and: [view respondsTo: #markedNodes])
+		ifTrue: [self openMarks].
+	(aDictionary includesKey: #data) ifTrue: [
+		self openData.
+		(aDictionary at: #data) ifNotNil: [:height |
+			(dataRow notNil and: [dataRow owner notNil])
+				ifTrue: [dataRow vResizing: #rigid; height: height]]].
+	(aDictionary includesKey: #source) ifTrue: [
+		self openSource.
+		sourceRow height: (aDictionary at: #source).
+		sourceMorph ifNotNil: [sourceMorph height: (aDictionary at: #source)]].
+	self layoutChanged
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 7/21/2026 14:56'
 }
@@ -4458,6 +5569,79 @@ SWAPane >> revealMarkKey: aMarkKey [
 ]
 
 {
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedListItems [
+
+	^ SWAMarkSet reviewed keys asArray
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedListMenu: aMenu [
+
+	| n |
+	n := (self reviewedListItems select: [:each | marksSelectedKeys notNil and: [marksSelectedKeys includes: each]]) size.
+	aMenu addTitle: 'Reviewed'.
+	(commentEditKey notNil and: [SWAMarkSet reviewed includes: commentEditKey]) ifTrue: [
+		aMenu add: 'Show in a view' target: self selector: #showSelectedMark.
+		aMenu addLine].
+	n > 0 ifTrue: [aMenu add: 'Remove selected (', n printString, ')' target: self selector: #removeSelectedMark].
+	aMenu add: 'Copy reviewed (', SWAMarkSet reviewed size printString, ')' target: self selector: #copyReviewed.
+	aMenu add: 'Clear reviewed' target: self selector: #clearReviewed.
+	aMenu addLine.
+	aMenu add: 'Save reviewed to file...' target: self selector: #saveReviewed.
+	aMenu add: 'Load reviewed from file...' target: self selector: #loadReviewed.
+	^ aMenu
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedListSelectionAt: anIndex [
+
+	^ self isSelectedRow: anIndex in: self reviewedListItems
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedListSelectionAt: anIndex put: aBoolean [
+
+	self selectRow: anIndex in: self reviewedListItems put: aBoolean.
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedPrimaryIndex [
+
+	^ reviewedPrimaryIndex ifNil: [0]
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> reviewedPrimaryIndex: anIndex shifted: shifted controlled: controlled [
+
+	reviewedPrimaryIndex := self
+		clickRow: anIndex
+		in: self reviewedListItems
+		shifted: shifted
+		controlled: controlled
+		from: self reviewedPrimaryIndex.
+	marksPrimaryIndex := 0.
+	self refreshMarksLists.
+]
+
+{
 	#category : #content,
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 14:51'
 }
@@ -4501,8 +5685,24 @@ SWAPane >> saveCodeMapWorkingSet [
 ]
 
 {
+	#category : #coverage,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
+}
+SWAPane >> saveDataset: aDataset [
+	| path |
+	path := self
+		request: 'Write ', aDataset name, ' to:'
+		initialAnswer: (FileDirectory default fullNameFor:
+			((aDataset name select: [:each | each isAlphaNumeric or: ['-_.' includes: each]]), '.json')).
+	(path isNil or: [path isEmpty]) ifTrue: [^ self].
+	[aDataset source writeToFile: path withBlanksTrimmed]
+		on: Error do: [:e | ^ self showMessage: 'Save failed: ', e messageText].
+	self showMessage: aDataset name, ' written to ', path withBlanksTrimmed.
+]
+
+{
 	#category : #'marks - persistence',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 10:22'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
 }
 SWAPane >> saveMarks [
 	"Prompt for a file name and write ALL marks + comments as JSON. Save always
@@ -4512,9 +5712,55 @@ SWAPane >> saveMarks [
 		saveFilenameRequest: 'Save marks to file'
 		initialAnswer: self defaultMarksFileName.
 	(name isNil or: [name isEmpty]) ifTrue: [^ self].
+	self class noteMarksFile: name.
 	SWAMarkSet default saveToFile: name.
 	self flashMarksMessage: 'Saved ', SWAMarkSet default keys size printString,
 		' mark(s) to ', (FileDirectory localNameFor: name)
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> savePackagesHere [
+	"'Default' only has work to do when this map has a package set of its own; the
+	working set already IS the default."
+	self packagesShowWorkingSet ifFalse: [^ self saveCodeMapWorkingSet].
+	^ self treemapCoverageStatus:
+		'This IS the working set: ', SWAPane codeMapWorkingSet
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:01'
+}
+SWAPane >> saveReviewed [
+	"Prompt for a file name and write the whole reviewed set + comments as JSON."
+	| name |
+	name := UIManager default
+		saveFilenameRequest: 'Save reviewed marks to file'
+		initialAnswer: self defaultReviewedFileName.
+	(name isNil or: [name isEmpty]) ifTrue: [^ self].
+	self class noteMarksFile: name.
+	SWAMarkSet reviewed saveToFile: name.
+	self flashMarksMessage: 'Saved ', SWAMarkSet reviewed size printString,
+		' reviewed mark(s) to ', (FileDirectory localNameFor: name)
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> selectRow: anIndex in: items put: aBoolean [
+
+	| key |
+	(anIndex between: 1 and: items size) ifFalse: [^ self].
+	marksSelectedKeys ifNil: [marksSelectedKeys := Set new].
+	key := items at: anIndex.
+	aBoolean
+		ifTrue: [marksSelectedKeys add: key. commentEditKey := key]
+		ifFalse: [marksSelectedKeys remove: key ifAbsent: []].
+	self updateCommentField.
 ]
 
 {
@@ -4528,6 +5774,14 @@ SWAPane >> selectedMarkKeys [
 	all := SWAMarkSet default keys.
 	(marksSelectedKeys isNil or: [marksSelectedKeys isEmpty]) ifTrue: [^ all asArray].
 	^ all select: [:k | marksSelectedKeys includes: k]
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:22'
+}
+SWAPane >> selectedPackageName [
+	^ self packagesListItems at: self packagesIndex ifAbsent: [nil]
 ]
 
 {
@@ -4579,6 +5833,17 @@ SWAPane >> setDataMode: aSymbol [
 ]
 
 {
+	#category : #actions,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:44'
+}
+SWAPane >> setDepth: aKind [
+	(view respondsTo: #leafKind:) ifFalse: [^ Beeper beep].
+	view leafKind: aKind.
+	self updateDepthButtons.
+	self refresh
+]
+
+{
 	#category : #structure,
 	#'squeak_changestamp' : 'MCPServer 7/21/2026 14:55'
 }
@@ -4606,7 +5871,7 @@ SWAPane >> setStructureMode: aKey [
 
 {
 	#category : #building,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 10:54'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:25'
 }
 SWAPane >> setView: aViewMorph [
 	"Build the panel chrome around aViewMorph, top to bottom:
@@ -4617,6 +5882,7 @@ SWAPane >> setView: aViewMorph [
 	  3. info lines   -- selection PATH, RUN-info, SELECTION-info (#buildInfoLines),
 	  4. bodyRow      -- the (initially hidden) left Marks panel + the view
 	                     (#buildBodyRow).
+	With a flapHost, 1-3 go to it as the #header flap instead.
 	The source pane is created lazily by #toggleSource; the Marks panel by
 	#toggleMarks. Each optional control is gated on the view/overlay SUPPORTING it
 	(see #buildHeaderRow)."
@@ -4630,31 +5896,55 @@ SWAPane >> setView: aViewMorph [
 		vResizing: #spaceFill.
 	self buildHeaderRow.
 	self buildInfoLines.
-	self
-		addMorphBack: headerRow;
-		addMorphBack: self buildCrumbRow;
-		addMorphBack: selectionPathMorph;
-		addMorphBack: runInfoMorph;
-		addMorphBack: metaInfoMorph;
-		addMorphBack: self buildBodyRow.
-	(view respondsTo: #navPanel:) ifTrue: [view navPanel: self]
+	self buildCrumbRow.
+	flapHost
+		ifNil: [self chromeMorphs do: [:each | self addMorphBack: each]]
+		ifNotNil: [:host | self handChromeTo: host].
+	self addMorphBack: self buildBodyRow.
+	(view respondsTo: #navPanel:) ifTrue: [view navPanel: self].
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:54'
+}
+SWAPane >> showDataTab [
+	"Show the collapsed-state horizontal 'Data' flap tab, floating over the TOP edge
+	of the view, centred. No-op if the row is open, the tab is already up, or the
+	view has no data panel."
+	flapHost ifNotNil: [^ self].
+	self hasDataPanel ifFalse: [^ self].
+	(dataRow notNil and: [dataRow owner notNil]) ifTrue: [^ self].
+	(dataTab notNil and: [dataTab owner notNil]) ifTrue: [^ self].
+	dataTab := self newFlapTabLabelled: 'Data' on: #openData balloon: 'Show data source' edge: #top.
+	self addMorphFront: dataTab.
+	self positionDataTab
 ]
 
 {
 	#category : #'marks - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 11:21'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> showMarksTab [
-	"Show the collapsed-state vertical Marks tab as a FLOATING, absolutely-positioned
-	morph that overlays the LEFT edge of the treemap (it is NOT in bodyRow's layout,
-	so it doesn't steal width from the rendering). Parented on the pane itself and
-	placed by #positionMarksTab. Only for views that support marks."
+	"The vertical Marks tab, floating over the LEFT edge of the view so it steals no width; placed by #positionMarksTab. On an XR container the flap is a panel of its own beside the pane, so the tab stays and toggles it."
 	(view respondsTo: #markedNodes) ifFalse: [^ self].
-	(marksPanel notNil and: [marksPanel owner notNil]) ifTrue: [^ self].
+	(flapHost isNil and: [marksPanel notNil and: [marksPanel owner notNil]]) ifTrue: [^ self].
 	(marksTab notNil and: [marksTab owner notNil]) ifTrue: [^ self].
-	marksTab := self newMarksTab.
+	marksTab := flapHost
+		ifNil: [self newMarksTab]
+		ifNotNil: [self newVerticalMarksTabOn: #toggleMarks balloon: 'Show or hide Marks'].
 	self addMorphFront: marksTab.
 	self positionMarksTab
+]
+
+{
+	#category : #chrome,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:32'
+}
+SWAPane >> showMessage: aString [
+	"Transient feedback in the run-info line. Not a dialog: a modal window would block
+	the pane that triggered it."
+	runInfoMorph ifNotNil: [runInfoMorph contents: aString]
 ]
 
 {
@@ -4671,6 +5961,21 @@ SWAPane >> showSelectedMark [
 ]
 
 {
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> showSelectionInLeader [
+	"Where this pane went its own way, the leader shows it as its red second selection."
+	| key |
+	(leaderPane isNil or: [followingNow == true]) ifTrue: [^ self].
+	key := view selectedNode ifNotNil: [:node | node crossRefKey].
+	key = (leaderPane view selectedNode ifNotNil: [:node | node crossRefKey]) ifTrue: [^ self].
+	key = keyShownInLeader ifTrue: [^ self].
+	keyShownInLeader := key.
+	leaderPane view showForeignSelectionKey: key.
+]
+
+{
 	#category : #actions,
 	#'squeak_changestamp' : 'MCPServer 6/22/2026 16:54'
 }
@@ -4682,17 +5987,45 @@ SWAPane >> showSelectionPath: aStringOrNil [
 
 {
 	#category : #'source - flap',
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> showSourceTab [
-	"Show the collapsed-state horizontal 'Source' flap tab, floating over the BOTTOM
-	edge of the view, centred. Parented on the pane; placed by #positionSourceTab.
-	No-op if the source row is open or the tab is already up."
-	(sourceRow notNil and: [sourceRow owner notNil]) ifTrue: [^ self].
+	"The horizontal Source tab, floating over the BOTTOM edge of the view; placed by #positionSourceTab. On an XR container the flap is a panel of its own below the pane, so the tab stays and toggles it."
+	(flapHost isNil and: [sourceRow notNil and: [sourceRow owner notNil]]) ifTrue: [^ self].
 	(sourceTab notNil and: [sourceTab owner notNil]) ifTrue: [^ self].
-	sourceTab := self newFlapTabLabelled: 'Source' on: #openSource balloon: 'Show source' edge: #bottom.
+	sourceTab := flapHost
+		ifNil: [self newFlapTabLabelled: 'Source' on: #openSource balloon: 'Show source' edge: #bottom]
+		ifNotNil: [self newFlapTabLabelled: 'Source' on: #toggleSource balloon: 'Show or hide source' edge: #bottom].
 	self addMorphFront: sourceTab.
 	self positionSourceTab
+]
+
+{
+	#category : #'flaps - host',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 16:54'
+}
+SWAPane >> showsFullScreenButton [
+	"In XR the Display is not what the user sees."
+	flapHost ifNotNil: [^ false].
+	^ (Smalltalk at: #SRWorld ifAbsent: [nil])
+		ifNil: [true]
+		ifNotNil: [:worldClass | worldClass current isNil]
+]
+
+{
+	#category : #actions,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 16:56'
+}
+SWAPane >> showsMarks [
+	^ self isFlap: #marks showing: marksPanel
+]
+
+{
+	#category : #actions,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 16:56'
+}
+SWAPane >> showsSource [
+	^ self isFlap: #source showing: sourceRow
 ]
 
 {
@@ -4716,12 +6049,51 @@ SWAPane >> showsTreeButton [
 ]
 
 {
+	#category : #source,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:20'
+}
+SWAPane >> sourceFoldEdges [
+	"The splitters between details, source and covering tests, in Morph coordinates, nil where there is none: where an XR frame of the source row folds its outer panes."
+	| parts splitterAt |
+	sourceRow ifNil: [^ {nil. nil}].
+	parts := sourceRow submorphs.
+	splitterAt := [:index | (index between: 1 and: parts size) ifTrue: [
+		(parts at: index) in: [:each | (each isKindOf: SWASplitter) ifTrue: [each center x]]]].
+	^ {
+		detailsPane ifNotNil: [:box | splitterAt value: (parts indexOf: box owner) + 1].
+		coveringTestsColumn ifNotNil: [:column | splitterAt value: (parts indexOf: column) - 1]}
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/22/2026 16:50'
 }
 SWAPane >> sourceMorph [
 	"The embedded source pane, or nil if never shown. Owner is nil while hidden."
 	^ sourceMorph
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> spawnFollower [
+	"A second pane on the same tree, range and datasets that follows this one."
+	| newView pane frame |
+	view codeViewKey ifNil: [^ Beeper beep].
+	newView := self newCodeView: view codeViewKey.
+	newView extent: view extent.
+	((view respondsTo: #leafKind) and: [newView respondsTo: #leafKind:])
+		ifTrue: [newView leafKind: view leafKind].
+	newView takeOverFrom: view.
+	self wireOverlayFor: newView.
+	pane := SWAPane on: newView.
+	pane followPane: self.
+	frame := (self enclosingWindow ifNil: [self]) bounds translateBy: 40 @ 40.
+	pane openInWindowLabeled: '' bounds: frame.
+	pane updateCodeViewWindowLabel.
+	newView opensSourceFlap ifTrue: [pane openSource].
+	^ pane
 ]
 
 {
@@ -4879,6 +6251,59 @@ SWAPane >> structureViews [
 ]
 
 {
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:43'
+}
+SWAPane >> switchToCodeView: aKey [
+	"Morph between the views of code in place. All are kept, so going back finds the
+	zoom and layout it left; the incoming one takes over the root, commit range,
+	datasets and selection of the one it replaces, and the flaps that were open."
+	| target flaps |
+	(view codeViewKey isNil or: [aKey == view codeViewKey]) ifTrue: [^ self].
+	self structureViews at: view codeViewKey put: view.
+	target := self structureViews at: aKey ifAbsent: [self newCodeView: aKey].
+	target extent: view extent.
+	target takeOverFrom: view.
+	flaps := self flapState.
+	self morphViewInto: target.
+	self wireOverlayFor: target.
+	self restoreFlapState: flaps.
+	self updateCodeViewWindowLabel.
+	target opensSourceFlap ifTrue: [self openSource].
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+}
+SWAPane >> toggleData [
+	"Toggle the Data flap open/collapsed."
+	(dataRow notNil and: [dataRow owner notNil])
+		ifTrue: [self collapseData]
+		ifFalse: [self openData]
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:09'
+}
+SWAPane >> toggleFocusMarked [
+
+	(view respondsTo: #toggleFocusMarked) ifTrue: [view toggleFocusMarked].
+]
+
+{
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:39'
+}
+SWAPane >> toggleFollow [
+	following := following ~~ true.
+	followedState := nil.
+	self updateFollowButton.
+	following ifTrue: [self followLeader].
+]
+
+{
 	#category : #actions,
 	#'squeak_changestamp' : 'MCPServer 6/23/2026 12:21'
 }
@@ -4911,26 +6336,26 @@ SWAPane >> toggleFullScreen [
 
 {
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 11:10'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> toggleMarks [
 	"Toggle the Marks flap open/collapsed. Kept for any external/keyboard callers;
 	the primary UI is now the vertical tab (#openMarks) and the panel-title collapse
 	button (#collapseMarks)."
-	(marksPanel notNil and: [marksPanel owner notNil])
+	(self isFlap: #marks showing: marksPanel)
 		ifTrue: [self collapseMarks]
 		ifFalse: [self openMarks]
 ]
 
 {
 	#category : #actions,
-	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 12:41'
 }
 SWAPane >> toggleSource [
 	"Toggle the Source flap open/collapsed. Kept for any external/keyboard callers; the
 	primary UI is now the bottom 'Source' flap tab (#openSource) and the row-top
 	collapse tab (#collapseSource)."
-	(sourceRow notNil and: [sourceRow owner notNil])
+	(self isFlap: #source showing: sourceRow)
 		ifTrue: [self collapseSource]
 		ifFalse: [self openSource]
 ]
@@ -5001,6 +6426,20 @@ SWAPane >> updateCodeMapWindowLabel [
 ]
 
 {
+	#category : #structure,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:41'
+}
+SWAPane >> updateCodeViewWindowLabel [
+	| window |
+	window := self enclosingWindow ifNil: [^ self].
+	view codeViewKey == #codeMap ifTrue: [^ self updateCodeMapWindowLabel].
+	window setLabel: (view showsGitRange
+		ifTrue: [view gitRangeLabel]
+		ifFalse: [(self codeViewSpecs detect: [:each | each first == view codeViewKey]) second, ': ',
+			(view rootNode ifNil: [''] ifNotNil: [:root | root name])])
+]
+
+{
 	#category : #marks,
 	#'squeak_changestamp' : 'MCPServer 7/17/2026 12:41'
 }
@@ -5009,6 +6448,27 @@ SWAPane >> updateCommentField [
 	currently being edited."
 	commentField ifNotNil: [commentField setText: self commentFieldText].
 	marksDetailsMorph ifNotNil: [marksDetailsMorph setText: self marksDetailsText]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:54'
+}
+SWAPane >> updateContextButtons [
+	| toggle on |
+	contextButtons ifNil: [^ self].
+	toggle := contextButtons at: #toggle.
+	on := view showsContext.
+	toggle color: (on ifTrue: [self activeButtonColor] ifFalse: [Color gray: 0.3]).
+	(contextButtons at: #tests) color: (view contextWithTests
+		ifTrue: [self activeButtonColor]
+		ifFalse: [Color gray: 0.3]).
+	#(#tests #marks #recentre) do: [:key | | button |
+		button := contextButtons at: key.
+		(on or: [view shownContext notNil])
+			ifTrue: [(button owner isNil and: [toggle owner notNil])
+				ifTrue: [toggle owner addMorph: button after: toggle]]
+			ifFalse: [button delete]]
 ]
 
 {
@@ -5042,21 +6502,10 @@ SWAPane >> updateCoveringTests [
 
 {
 	#category : #actions,
-	#'squeak_changestamp' : 'MCPServer 7/14/2026 10:25'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 11:31'
 }
-SWAPane >> updateDepthLabel [
-	"Relabel the depth button to reflect the view's current render depth (leafKind).
-	A view may supply its own friendlier text via #depthLabelString (e.g. the class
-	diagram maps #class/#state/#method to Classes / +State / +Methods)."
-	| kind text |
-	depthButton ifNil: [^ self].
-	(view respondsTo: #depthLabelString) ifTrue: [
-		^ depthButton label: view depthLabelString].
-	kind := (view respondsTo: #leafKind) ifTrue: [view leafKind] ifFalse: [nil].
-	text := kind
-		ifNil: ['Depth: Full']
-		ifNotNil: ['Depth: ', (kind asString capitalized)].
-	depthButton label: text
+SWAPane >> updateDepthButtons [
+	depthToggle ifNotNil: [:toggle | toggle changed].
 ]
 
 {
@@ -5071,20 +6520,71 @@ SWAPane >> updateDetails [
 ]
 
 {
+	#category : #following,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWAPane >> updateFollowButton [
+	followButton ifNil: [^ self].
+	followButton color: (following == true
+		ifTrue: [self activeButtonColor]
+		ifFalse: [Color gray: 0.3]).
+]
+
+{
 	#category : #marks,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 11:38'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
 }
 SWAPane >> updateMarksList [
-	"Refresh the Marks list contents (if shown), pruning selection/comment keys that
-	no longer exist and reloading the comment editor."
+
 	| live |
-	live := SWAMarkSet default keys asSet.
+	live := SWAMarkSet default keys asSet addAll: SWAMarkSet reviewed keys; yourself.
 	marksSelectedKeys ifNotNil: [
 		marksSelectedKeys := marksSelectedKeys select: [:k | live includes: k]].
 	(commentEditKey notNil and: [(live includes: commentEditKey) not])
 		ifTrue: [commentEditKey := nil].
 	marksList ifNotNil: [marksList updateList].
-	self updateCommentField
+	reviewedList ifNotNil: [reviewedList updateList].
+	self updateMarksTitles.
+	self updateCommentField.
+]
+
+{
+	#category : #marks,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:34'
+}
+SWAPane >> updateMarksTitles [
+
+	marksTitleMorph ifNotNil: [
+		marksTitleMorph contents: 'Marks (', SWAMarkSet default size printString, ')'].
+	reviewedTitleMorph ifNotNil: [
+		reviewedTitleMorph contents: 'Reviewed (', SWAMarkSet reviewed size printString, ')'].
+]
+
+{
+	#category : #'marks panel',
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 16:05'
+}
+SWAPane >> updatePackagesList [
+	"Refresh the Packages list and its count after the map's package set changed."
+	| items |
+	items := self packagesListItems.
+	self packagesIndex > items size ifTrue: [packagesIndex := 0].
+	packagesTitleMorph ifNotNil: [ | label |
+		"Name which set this is: editing the working set changes what every other tool
+		measures, editing a map's own packages changes only that map."
+		label := self packagesShowWorkingSet ifTrue: ['Working set'] ifFalse: ['Packages'].
+		packagesTitleMorph contents: (items isEmpty
+			ifTrue: [label]
+			ifFalse: [label, ' (', items size printString, ')'])].
+	packagesList ifNotNil: [packagesList updateList]
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 11:22'
+}
+SWAPane >> updateRangeViewToggle [
+	rangeViewToggle ifNotNil: [:toggle | toggle changed].
 ]
 
 {
@@ -5146,14 +6646,15 @@ SWAPane >> viewForStructureKey: aKey [
 
 {
 	#category : #structure,
-	#'squeak_changestamp' : 'MCPServer 8/4/2026 11:19'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
 }
 SWAPane >> wireOverlayFor: aTreemapMorph [
 	"Attach the matching event/menu overlay to aTreemapMorph if it doesn't have one
 	yet, mirroring the opener wiring (SWACodeNode>>openTreemapLeafKind: /
 	SWASpaceTally>>openTreemap). The overlay class is the treemap's #overlayClass."
 	| overlay |
-	(aTreemapMorph respondsTo: #overlayMorph) ifFalse: [^ aTreemapMorph].
+	((aTreemapMorph respondsTo: #overlayMorph) and: [aTreemapMorph respondsTo: #overlayClass])
+		ifFalse: [^ aTreemapMorph].
 	aTreemapMorph overlayMorph ifNotNil: [^ aTreemapMorph].
 	overlay := aTreemapMorph overlayClass new.
 	overlay treemapMorph: aTreemapMorph.

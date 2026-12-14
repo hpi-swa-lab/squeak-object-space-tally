@@ -17,7 +17,9 @@ Class {
 	#instVars : [
 		'treemapMorph',
 		'hoveredTile',
-		'hoverPoint'
+		'hoverPoint',
+		'lastClickNode',
+		'lastClickTime'
 	],
 	#category : #'SWA-Base',
 	#'squeak_changestamp' : '<historical>'
@@ -47,7 +49,7 @@ SWATreemapOverlay >> addContainerTintItemsTo: aMenu [
 
 {
 	#category : #menu,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 09:58'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:09'
 }
 SWATreemapOverlay >> addMarkMenuItems: aMenu for: aNode [
 	"Add the mark/bookmark context-menu items for aNode: a toggle (Mark / Unmark)
@@ -59,6 +61,11 @@ SWATreemapOverlay >> addMarkMenuItems: aMenu for: aNode [
 		(treemapMorph isNodeMarked: aNode)
 			ifTrue: [aMenu add: 'Unmark' target: treemapMorph selector: #toggleMark: argument: aNode]
 			ifFalse: [aMenu add: 'Mark' target: treemapMorph selector: #toggleMark: argument: aNode]].
+	(treemapMorph respondsTo: #toggleFocusMarked) ifTrue: [
+		aMenu
+			add: (treemapMorph focusMarked ifTrue: ['<yes>Focus marked'] ifFalse: ['<no>Focus marked'])
+			target: treemapMorph
+			selector: #toggleFocusMarked].
 	aMenu add: 'explore tally node' target: treemapMorph selector: #exploreNode: argument: aNode
 ]
 
@@ -117,21 +124,50 @@ SWATreemapOverlay >> colorModeOptions [
 ]
 
 {
+	#category : #events,
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:54'
+}
+SWATreemapOverlay >> contextMenuFor: aNode [
+	"The context menu of a tile, built and not shown: generic items (title, zoom, go back, the mark/unmark toggle, then the Size and Color submenus, both built by the shared #sizeMenuMorph/#colorMenuMorph) plus domain items via the #addMenuItems:for: hook. The XR code shows the same menu as rows of an XR menu."
+	| menu sizeMenu colorMenu |
+	menu := MenuMorph new defaultTarget: self.
+	menu addTitle: (aNode name ifNil: ['?']).
+	"Zoom in lives here since a second click on a tile now deselects it."
+	(treemapMorph shouldLayoutChildrenOf: aNode)
+		ifTrue: [menu add: 'zoom in' target: treemapMorph selector: #zoomInto: argumentList: {aNode}].
+	menu add: 'go back' target: treemapMorph selector: #zoomOut.
+	self addMarkMenuItems: menu for: aNode.
+	menu addLine.
+	self addMenuItems: menu for: aNode.
+	sizeMenu := self sizeMenuMorph.
+	sizeMenu ifNotNil: [menu addLine. menu add: 'Size' subMenu: sizeMenu].
+	colorMenu := self colorMenuMorph.
+	colorMenu ifNotNil: [menu addLine. menu add: 'Color' subMenu: colorMenu].
+	^ menu
+]
+
+{
+	#category : #events,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:50'
+}
+SWATreemapOverlay >> doubleClickMillis [
+	"Two clicks on the same tile closer together than this zoom in; further apart, the
+	second one deselects. The hand's own double-click window is private to MouseClickState."
+
+	^ 400
+]
+
+{
 	#category : #drawing,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 09:58'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/26/2026 15:09'
 }
 SWATreemapOverlay >> drawMarksOn: aCanvas origin: origin [
-	"Draw a GREEN border around every tile currently in the global mark set
-	(SWAMarkSet), resolved to this view's nodes via #markedNodes. Hover-independent
-	and persistent: marks stay visible as the mouse moves. Only currently-laid-out
-	tiles have a rectangle (rectForNode: answers nil otherwise), so marks off-screen
-	under a zoom are simply not drawn."
+
 	(treemapMorph respondsTo: #markedNodes) ifFalse: [^ self].
 	treemapMorph markedNodes do: [:node | | r |
 		r := treemapMorph rectForNode: node.
 		r ifNotNil: [
-			SWASelectionPainter
-				frame: (r translateBy: origin) on: aCanvas width: 3 color: Color green]]
+			SWASelectionPainter markFrameOn: aCanvas rect: (r translateBy: origin)]].
 ]
 
 {
@@ -276,10 +312,22 @@ SWATreemapOverlay >> inspectObject: anObject [
 
 {
 	#category : #events,
-	#'squeak_changestamp' : 'MCPServer 7/16/2026 09:57'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:50'
+}
+SWATreemapOverlay >> isDoubleClickOn: aNode [
+	^ lastClickNode == aNode
+		and: [lastClickTime notNil
+		and: [(Time millisecondsSince: lastClickTime) < self doubleClickMillis]]
+]
+
+{
+	#category : #events,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:51'
 }
 SWATreemapOverlay >> mouseDown: evt [
-	"Left-click a tile: select it. Click the ALREADY-SELECTED tile again: zoom in.
+	"Left-click a tile: select it. Click the selected tile again within
+	 #doubleClickMillis: ZOOM IN. Click it again after that: DESELECT it, so one button
+	 both selects and clears (zoom in is also on the context menu).
 	 Right-click: context menu.  Shift+click: toggle the tile in/out of the global
 	 mark set (bookmark). (Object-explore of the tally node moved to the context
 	 menu.)"
@@ -298,12 +346,17 @@ SWATreemapOverlay >> mouseDown: evt [
 		treemapMorph toggleMark: hit key.
 		^ self changed].
 
-	"Click on the already-selected tile -> zoom in"
 	(treemapMorph selectedNode notNil
 		and: [treemapMorph selectedNode == hit key])
-		ifTrue: [^ treemapMorph zoomInto: hit key].
+		ifTrue: [
+			(self isDoubleClickOn: hit key) ifTrue: [
+				self noteClickOn: nil.
+				^ treemapMorph zoomInto: hit key].
+			self noteClickOn: hit key.
+			self changed.
+			^ treemapMorph selectTileNode: nil].
 
-	"Otherwise select this tile"
+	self noteClickOn: hit key.
 	self changed.
 	treemapMorph selectTileNode: hit key
 ]
@@ -335,6 +388,15 @@ SWATreemapOverlay >> mouseMove: evt [
 		ifTrue: [^ self changed].
 	hoveredTile := hit.
 	self changed
+]
+
+{
+	#category : #events,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:50'
+}
+SWATreemapOverlay >> noteClickOn: aNodeOrNil [
+	lastClickNode := aNodeOrNil.
+	lastClickTime := Time millisecondClockValue.
 ]
 
 {
@@ -417,25 +479,12 @@ SWATreemapOverlay >> setSizeMode: aSymbol [
 
 {
 	#category : #events,
-	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:36'
+	#'squeak_changestamp' : 'jl-MCPServer 12/11/2026 15:54'
 }
 SWATreemapOverlay >> showMenuFor: aNode event: evt [
-	"Show a context menu for the given node. Generic items (title, go back, the
-	mark/unmark toggle, then the Size and Color submenus, both built by the shared
-	#sizeMenuMorph/#colorMenuMorph) plus domain items via the #addMenuItems:for:
-	hook."
-	| menu sizeMenu colorMenu |
-	menu := MenuMorph new defaultTarget: self.
-	menu addTitle: (aNode name ifNil: ['?']).
-	menu add: 'go back' target: treemapMorph selector: #zoomOut.
-	self addMarkMenuItems: menu for: aNode.
-	menu addLine.
-	self addMenuItems: menu for: aNode.
-	sizeMenu := self sizeMenuMorph.
-	sizeMenu ifNotNil: [menu addLine. menu add: 'Size' subMenu: sizeMenu].
-	colorMenu := self colorMenuMorph.
-	colorMenu ifNotNil: [menu addLine. menu add: 'Color' subMenu: colorMenu].
-	self popUpMenu: menu at: (evt ifNil: [self currentHand] ifNotNil: [evt hand]) position truncated
+	self
+		popUpMenu: (self contextMenuFor: aNode)
+		at: (evt ifNil: [self currentHand] ifNotNil: [evt hand]) position truncated
 ]
 
 {

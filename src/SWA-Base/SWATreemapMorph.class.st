@@ -37,9 +37,36 @@ Class {
 		'leafKind',
 		'renderedParents'
 	],
+	#classVars : [
+		'FontCache',
+		'TargetAspect'
+	],
 	#category : #'SWA-Base',
 	#'squeak_changestamp' : '<historical>'
 }
+
+{
+	#category : #fonts,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:43'
+}
+SWATreemapMorph class >> flushFontCache [
+	"The cache is keyed by point size alone, so it outlives a change of system font."
+
+	FontCache := nil.
+	self allSubInstances do: [:each |
+		each world ifNotNil: [:w | each flushCache]].
+]
+
+{
+	#category : #fonts,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:43'
+}
+SWATreemapMorph class >> fontOfPointSize: aNumber [
+	"Derived TTCFonts are expensive to build and the renderer asks per tile, so keep them."
+
+	FontCache ifNil: [FontCache := Dictionary new].
+	^ FontCache at: aNumber ifAbsentPut: [Preferences standardSystemFont copyWithPointSize: aNumber]
+]
 
 {
 	#category : #'instance creation',
@@ -48,6 +75,47 @@ Class {
 SWATreemapMorph class >> on: aNode [
 	"Create a treemap morph rooted at the given duck-typed node."
 	^ self new setRoot: aNode
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
+}
+SWATreemapMorph class >> targetAspect [
+	"Width:height the layout aims for. 1 is the classic squarified treemap; above 1
+	favours landscape tiles, which carry a label better than a square of the same area."
+
+	^ TargetAspect ifNil: [1]
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
+}
+SWATreemapMorph class >> targetAspect: aNumber [
+	"Every tile rectangle depends on this, so relayout and repaint the open views."
+
+	TargetAspect := aNumber max: 0.05.
+	self allSubInstances do: [:each |
+		each world ifNotNil: [:w | each invalidateLayout. each flushCache]].
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:53'
+}
+SWATreemapMorph >> addTileFor: aNode in: aRectangle [
+	"Append aNode's tile, inset by its gap, and recurse into it. Tiles below 5x5 are
+	skipped entirely, and the gap is dropped rather than pushing a tile under that floor."
+
+	| rect inner |
+	(aRectangle width < 5 or: [aRectangle height < 5]) ifTrue: [^ self].
+	rect := aRectangle insetBy: (self tileGapFor: aNode).
+	(rect width < 5 or: [rect height < 5]) ifTrue: [rect := aRectangle].
+	tiles add: aNode -> rect.
+	inner := self innerRectFor: rect node: aNode.
+	(inner notNil and: [self shouldLayoutChildrenOf: aNode])
+		ifTrue: [self layoutChildrenOf: aNode in: inner].
 ]
 
 {
@@ -152,19 +220,25 @@ SWATreemapMorph >> commitDeferredResize [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 9/17/2026 11:26'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:43'
 }
 SWATreemapMorph >> computeLayout [
 	"Build a nested-treemap tile list rooted at currentNode.
-	 Full extent is available for tiles (header is a separate morph)."
+	 Full extent is available for tiles (header is a separate morph).
 
-	| tileBounds |
+	 The zoomed node gets a tile of its own, filling the view, with its children laid
+	 out inside it: zooming in otherwise drops the very node you zoomed into, leaving
+	 no frame and no label to say where you are."
+
+	| tileBounds inner |
 	tiles := OrderedCollection new.
 	renderedParents := IdentitySet new.
 	currentNode ifNil: [^ self].
 	tileBounds := 0 @ 0 extent: self extent.
 	(tileBounds width <= 0 or: [tileBounds height <= 0]) ifTrue: [^ self].
-	self layoutChildrenOf: currentNode in: tileBounds.
+	tiles add: currentNode -> tileBounds.
+	inner := (self innerRectFor: tileBounds node: currentNode) ifNil: [tileBounds].
+	self layoutChildrenOf: currentNode in: inner.
 	"Record which nodes actually got CHILD TILES drawn inside them. Not the same as
 	'has children': recursion stops at #leafKind and at #minRecurseExtent, so a class
 	whose methods were too small to tile is visually a leaf and must be coloured like
@@ -180,6 +254,23 @@ SWATreemapMorph >> computeLayout [
 }
 SWATreemapMorph >> currentNode [
 	^ currentNode
+]
+
+{
+	#category : #fonts,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:43'
+}
+SWATreemapMorph >> depthOfNode: aNode [
+	"Depth of aNode below currentNode, counting the root's children as 1. Bounded in
+	case aNode is not under currentNode at all."
+
+	| depth node |
+	depth := 0.
+	node := aNode.
+	[node notNil and: [node ~~ currentNode and: [depth < 16]]] whileTrue: [
+		depth := depth + 1.
+		node := node parent].
+	^ depth max: 1
 ]
 
 {
@@ -225,8 +316,16 @@ SWATreemapMorph >> drawTileContent: aNode in: screenR on: aCanvas [
 ]
 
 {
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:28'
+}
+SWATreemapMorph >> drawTileFrame: aNode in: screenR on: aCanvas [
+	"Hook: mark a tile on top of its frame, where no colour mode paints over it."
+]
+
+{
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 6/22/2026 18:04'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:30'
 }
 SWATreemapMorph >> emitRow: indexRow areas: areaArray sum: rowSum into: aRectangle nodes: nodeArray [
 	"Commit a row of tiles into aRectangle, sliced along its short side.
@@ -234,7 +333,7 @@ SWATreemapMorph >> emitRow: indexRow areas: areaArray sum: rowSum into: aRectang
 	 All tile rectangles are truncated to integer pixels to avoid fractional
 	 coordinate artifacts (sub-pixel skew in text and borders)."
 
-	| w h horizontal thickness x y r tileRect node area remaining inner |
+	| w h horizontal thickness x y r tileRect node area remaining |
 	w := aRectangle width.
 	h := aRectangle height.
 	(w <= 0 or: [h <= 0 or: [rowSum <= 0]]) ifTrue: [^ aRectangle].
@@ -252,11 +351,7 @@ SWATreemapMorph >> emitRow: indexRow areas: areaArray sum: rowSum into: aRectang
 					origin: (x @ r) truncated
 					corner: ((x + thickness) @ (r + (area / thickness))) truncated.
 				r := r + (area / thickness).
-				(tileRect width >= 5 and: [tileRect height >= 5]) ifTrue: [
-					tiles add: node -> tileRect.
-					inner := self innerRectFor: tileRect.
-					(inner notNil and: [self shouldLayoutChildrenOf: node])
-						ifTrue: [self layoutChildrenOf: node in: inner]]].
+				self addTileFor: node in: tileRect].
 			remaining := Rectangle
 				origin: ((x + thickness) truncated) @ y
 				corner: aRectangle bottomRight]
@@ -269,11 +364,7 @@ SWATreemapMorph >> emitRow: indexRow areas: areaArray sum: rowSum into: aRectang
 					origin: (r @ y) truncated
 					corner: ((r + (area / thickness)) @ (y + thickness)) truncated.
 				r := r + (area / thickness).
-				(tileRect width >= 5 and: [tileRect height >= 5]) ifTrue: [
-					tiles add: node -> tileRect.
-					inner := self innerRectFor: tileRect.
-					(inner notNil and: [self shouldLayoutChildrenOf: node])
-						ifTrue: [self layoutChildrenOf: node in: inner]]].
+				self addTileFor: node in: tileRect].
 			remaining := Rectangle
 				origin: x @ ((y + thickness) truncated)
 				corner: aRectangle bottomRight].
@@ -377,6 +468,29 @@ SWATreemapMorph >> flushCacheKeepingSelection [
 ]
 
 {
+	#category : #fonts,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:43'
+}
+SWATreemapMorph >> fontForNode: aNode [
+	| sizes depth |
+	sizes := self fontPointSizes.
+	depth := (self depthOfNode: aNode) min: sizes size.
+	^ self class fontOfPointSize: (sizes at: depth)
+]
+
+{
+	#category : #fonts,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:44'
+}
+SWATreemapMorph >> fontPointSizes [
+	"Label point size by tile depth below the current root; the last entry applies to
+	everything deeper. Graded so a package label reads as a heading and a method label
+	as a hint, and so small tiles get a label at all."
+
+	^ #(12 10.5 9 7 6)
+]
+
+{
 	#category : #accessing,
 	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:10'
 }
@@ -421,29 +535,36 @@ SWATreemapMorph >> initialize [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:08'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:53'
 }
-SWATreemapMorph >> innerRectFor: aRectangle [
-	"Return the sub-rectangle in which to lay out aRectangle's child tiles, or nil
-	 if the tile is too small to bother. Leaves a 1-px gutter on all sides so the
-	 parent's border remains visible around its children. Reserves an extra strip
-	 at the top for a label if there is room."
+SWATreemapMorph >> innerRectFor: aRectangle node: aNode [
+	"Return the sub-rectangle in which to lay out aNode's child tiles, or nil if the
+	 tile is too small to bother. Leaves a 1-px gutter on all sides so the parent's
+	 border stays visible around its children, and reserves a top strip for aNode's
+	 own label -- sized from the font THAT node is drawn with, which varies by depth."
 
-	| inset labelStrip available |
+	| inset labelStrip |
 	(aRectangle width < minRecurseExtent or: [aRectangle height < minRecurseExtent])
 		ifTrue: [^ nil].
 	inset := aRectangle insetBy: 1.
 	(inset width < minRecurseExtent or: [inset height < minRecurseExtent])
 		ifTrue: [^ nil].
-	"If the tile is tall enough, reserve a small top strip for the parent label."
-	labelStrip := Preferences standardSystemFont height + 2.
-	(inset height > (labelStrip + minRecurseExtent))
-		ifTrue: [
-			available := Rectangle
-				origin: inset left @ (inset top + labelStrip)
-				corner: inset right @ inset bottom.
-			^ available]
-		ifFalse: [^ inset]
+	labelStrip := (self fontForNode: aNode) height + 2.
+	^ inset height > (labelStrip + minRecurseExtent)
+		ifTrue: [Rectangle
+			origin: inset left @ (inset top + labelStrip)
+			corner: inset right @ inset bottom]
+		ifFalse: [inset]
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
+}
+SWATreemapMorph >> invalidateLayout [
+	"Drop the tile list; the next draw rebuilds it."
+
+	layoutValid := false.
 ]
 
 {
@@ -458,7 +579,7 @@ SWATreemapMorph >> labelFor: aNode inWidth: maxPixels [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:32'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
 }
 SWATreemapMorph >> layoutChildrenOf: aNode in: aRectangle [
 	"Squarify aNode's children into aRectangle; for each child tile, recurse if
@@ -469,15 +590,15 @@ SWATreemapMorph >> layoutChildrenOf: aNode in: aRectangle [
 	layoutProgress ifNotNil: [:p | p value: aNode].
 	(aRectangle width < minRecurseExtent or: [aRectangle height < minRecurseExtent])
 		ifTrue: [^ self].
-	kids := aNode children ifNil: [^ self].
+	kids := (self visibleChildrenOf: aNode) ifNil: [^ self].
 	kids isEmpty ifTrue: [^ self].
-	kids := (kids select: [:k | k totalSize > 0])
+	kids := (kids select: [:k | (self layoutSizeOf: k) > 0])
 		asSortedCollection: [:a :b | a totalSize >= b totalSize].
 	kids isEmpty ifTrue: [^ self].
-	total := kids inject: 0 into: [:s :k | s + k totalSize].
+	total := kids inject: 0 into: [:s :k | s + (self layoutSizeOf: k)].
 	total <= 0 ifTrue: [^ self].
 	area := aRectangle width * aRectangle height.
-	scales := kids collect: [:k | k totalSize * area / total].
+	scales := kids collect: [:k | (self layoutSizeOf: k) * area / total].
 	self squarify: kids asArray scales: scales into: aRectangle
 ]
 
@@ -489,6 +610,14 @@ SWATreemapMorph >> layoutProgress: aBlockOrNil [
 	"Optional one-arg block invoked once per laid-out parent node during layout,
 	for driving a progress bar. nil (default) means no reporting and zero overhead."
 	layoutProgress := aBlockOrNil
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWATreemapMorph >> layoutSizeOf: aNode [
+	^ aNode totalSize
 ]
 
 {
@@ -575,32 +704,47 @@ SWATreemapMorph >> refreshChrome [
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:09'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:28'
 }
 SWATreemapMorph >> renderStaticLayerOn: aCanvas at: anOrigin [
 	"Paint every tile in draw order into aCanvas. No header, no hover.
 	Per-tile overlay content (e.g. SpaceTally's bitmap mode) is delegated to the
 	#drawTileContent:in:on: hook, which is a no-op by default."
-	| font fontH borderColor |
-	font := Preferences standardSystemFont.
-	fontH := font height.
+	| borderColor |
 	aCanvas fillRectangle: (anOrigin extent: self extent) color: Color black.
 	borderColor := Color gray: 0.2.
-	tiles do: [:assoc | | node r screenR fill labelStr labelClip |
+	tiles do: [:assoc | | node r screenR fill labelStr labelClip font fontH |
 		node := assoc key. r := assoc value.
 		screenR := r translateBy: anOrigin.
 		fill := self colorForNode: node.
 		aCanvas fillRectangle: screenR color: fill.
 		self drawTileContent: node in: screenR on: aCanvas.
 		aCanvas frameRectangle: screenR color: borderColor.
+		self drawTileFrame: node in: screenR on: aCanvas.
+		font := self fontForNode: node.
+		fontH := font height.
 		((screenR width * screenR height) >= minTileForLabel
-			and: [screenR width >= 40 and: [screenR height >= (fontH + 2)]])
+			and: [screenR width >= (fontH * 2) and: [screenR height >= (fontH + 2)]])
 			ifTrue: [
 				labelStr := self labelFor: node inWidth: screenR width - 6.
 				labelStr ifNotNil: [
 					labelClip := screenR insetBy: 2.
 					aCanvas clipBy: labelClip during: [:c |
 						c drawString: labelStr at: labelClip origin font: font color: Color black]]]]
+]
+
+{
+	#category : #selection,
+	#'squeak_changestamp' : 'MCPServer 9/22/2026 15:21'
+}
+SWATreemapMorph >> revealPackageNode: aNode [
+	"Drill to the package's tile, as if it had been clicked. #zoomInto: refuses a node
+	at the leafKind cutoff, so select it there instead of leaving the click dead."
+	aNode ifNil: [^ self].
+	(self shouldLayoutChildrenOf: aNode)
+		ifTrue: [self zoomInto: aNode]
+		ifFalse: [self selectedNode: aNode].
+	^ self
 ]
 
 {
@@ -614,7 +758,7 @@ SWATreemapMorph >> selectTileNode: aNodeOrNil [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 6/25/2026 12:23'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:42'
 }
 SWATreemapMorph >> selectedNode: aNodeOrNil [
 	"Set the selected node and refresh the chrome (selection line, meta, source).
@@ -623,7 +767,8 @@ SWATreemapMorph >> selectedNode: aNodeOrNil [
 	anything else clears the filter."
 	selectedNode := aNodeOrNil.
 	self updateTestFilterForSelection.
-	self refreshChrome
+	self refreshChrome.
+	self notifyCrossReferenceSelection
 ]
 
 {
@@ -690,15 +835,16 @@ SWATreemapMorph >> shouldLayoutChildrenOf: aNode [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:08'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
 }
 SWATreemapMorph >> squarify: nodeArray scales: areaArray into: aRectangle [
-	"Classic Bruls/Huijsen/van Wijk squarified treemap.
+	"Classic Bruls/Huijsen/van Wijk squarified treemap, with the cost function
+	 aimed at #targetAspect rather than at a square.
 	 nodeArray is sorted desc by size. areaArray gives the target pixel area for
 	 each node, parallel to nodeArray. We carve aRectangle into rows.
 	 Appends Associations node -> Rectangle to the tiles OC."
 
-	| rect row rowSum bestRatio nextRatio shortSide n i nextSum |
+	| rect row rowSum bestRatio nextRatio shortSide n i nextSum rowTarget |
 	rect := aRectangle.
 	row := OrderedCollection new.
 	rowSum := 0.
@@ -707,16 +853,21 @@ SWATreemapMorph >> squarify: nodeArray scales: areaArray into: aRectangle [
 	[i <= n] whileTrue: [
 		shortSide := rect width min: rect height.
 		shortSide <= 0 ifTrue: [^ self].
+		"Rows run along the short side, so which way a tile gets stretched flips with
+		the orientation of the rect that is left."
+		rowTarget := rect height <= rect width
+			ifTrue: [1 / self targetAspect]
+			ifFalse: [self targetAspect].
 		row isEmpty
 			ifTrue: [
 				"Start a new row with this one element."
 				row add: i.
 				rowSum := areaArray at: i.
-				bestRatio := self worstAspectRatio: row areas: areaArray sum: rowSum side: shortSide.
+				bestRatio := self worstAspectRatio: row areas: areaArray sum: rowSum side: shortSide target: rowTarget.
 				i := i + 1]
 			ifFalse: [
 				nextSum := rowSum + (areaArray at: i).
-				nextRatio := self worstAspectRatio: (row copyWith: i) areas: areaArray sum: nextSum side: shortSide.
+				nextRatio := self worstAspectRatio: (row copyWith: i) areas: areaArray sum: nextSum side: shortSide target: rowTarget.
 				nextRatio <= bestRatio
 					ifTrue: [
 						"Adding this child improves (or holds) the worst aspect ratio."
@@ -763,6 +914,14 @@ SWATreemapMorph >> stepTime [
 ]
 
 {
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
+}
+SWATreemapMorph >> targetAspect [
+	^ self class targetAspect
+]
+
+{
 	#category : #events,
 	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:08'
 }
@@ -775,6 +934,20 @@ SWATreemapMorph >> tileAtLocal: aLocalPoint [
 	hit := nil.
 	tiles do: [:assoc | (assoc value containsPoint: aLocalPoint) ifTrue: [hit := assoc]].
 	^ hit
+]
+
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:30'
+}
+SWATreemapMorph >> tileGapFor: aNode [
+	"Container tiles (packages, classes) lose a pixel on each side so adjacent ones
+	read as separate blocks instead of one field. Leaves keep their full rectangle;
+	at method size a margin costs more than it shows."
+
+	^ (aNode children notNil and: [aNode children notEmpty])
+		ifTrue: [1]
+		ifFalse: [0]
 ]
 
 {
@@ -800,14 +973,24 @@ SWATreemapMorph >> updateBreadcrumb [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 6/19/2026 13:08'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
 }
-SWATreemapMorph >> worstAspectRatio: indexRow areas: areaArray sum: rowSum side: shortSide [
-	"Return the worst (max) aspect ratio of the rectangles produced by laying out
-	 indexRow along a side of length shortSide, where rowSum is the sum of their areas.
-	 max(s^2 * rMax / sum^2,  sum^2 / (s^2 * rMin))."
+SWATreemapMorph >> visibleChildrenOf: aNode [
+	^ aNode children
+]
 
-	| rMax rMin s2 sum2 |
+{
+	#category : #layout,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 16:37'
+}
+SWATreemapMorph >> worstAspectRatio: indexRow areas: areaArray sum: rowSum side: shortSide target: targetRatio [
+	"Worst deviation from targetRatio among the rectangles that laying out indexRow
+	 along a side of length shortSide would produce, rowSum being the sum of their
+	 areas. A tile's ratio (extent along the row over row thickness) is
+	 s^2 * area / sum^2, so the extremes come from the largest and smallest area.
+	 targetRatio = 1 is the classic squarified cost function."
+
+	| rMax rMin s2 sum2 ratioMax ratioMin |
 	(rowSum <= 0 or: [shortSide <= 0]) ifTrue: [^ Float infinity].
 	rMax := 0.
 	rMin := Float infinity.
@@ -817,12 +1000,15 @@ SWATreemapMorph >> worstAspectRatio: indexRow areas: areaArray sum: rowSum side:
 		a < rMin ifTrue: [rMin := a]].
 	s2 := shortSide * shortSide.
 	sum2 := rowSum * rowSum.
-	^ ((s2 * rMax) / sum2) max: (sum2 / (s2 * rMin))
+	ratioMax := s2 * rMax / sum2.
+	ratioMin := s2 * rMin / sum2.
+	ratioMin <= 0 ifTrue: [^ Float infinity].
+	^ (ratioMax / targetRatio) max: (targetRatio / ratioMin)
 ]
 
 {
 	#category : #events,
-	#'squeak_changestamp' : 'MCPServer 6/22/2026 18:04'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:43'
 }
 SWATreemapMorph >> zoomInto: aNode [
 	"Make aNode the new focus, if it has children we are willing to show. Respects
@@ -830,6 +1016,7 @@ SWATreemapMorph >> zoomInto: aNode [
 	onto history."
 
 	(self shouldLayoutChildrenOf: aNode) ifFalse: [^ self].
+	aNode == currentNode ifTrue: [^ self].   "the frame tile is already the focus"
 	history addLast: currentNode.
 	currentNode := aNode.
 	selectedNode := nil.

@@ -10,10 +10,11 @@ Class {
 
 {
 	#category : #jump,
-	#'squeak_changestamp' : 'MCPServer 6/29/2026 16:49'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:05'
 }
 SWACodeCommentNode >> browse [
 	"Open a browser on the class; its comment is shown in the comment pane."
+	(subject isKindOf: SWASnapshotBehavior) ifTrue: [^ subject browse].
 	^ ToolSet browse: subject theNonMetaClass selector: nil
 ]
 
@@ -45,6 +46,24 @@ SWACodeCommentNode >> crossRefKey [
 	"Identified across views by the class name plus a comment marker, so it never
 	collides with the class's own crossRefKey (the bare class name)."
 	^ subject theNonMetaClass name asString, ' (comment)'
+]
+
+{
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:23'
+}
+SWACodeCommentNode >> hasCachedChangeCount [
+	"Constant, see #computeChangeCount."
+	^ true
+]
+
+{
+	#category : #metrics,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:23'
+}
+SWACodeCommentNode >> hasCachedTimeStamp [
+	"The comment stamp lives in the class organization, in memory: always cheap."
+	^ true
 ]
 
 {

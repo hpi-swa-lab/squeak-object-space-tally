@@ -148,7 +148,7 @@ SWACodeTreemapMorph >> balloonStringFor: aNode [
 
 {
 	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 7/15/2026 11:06'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:10'
 }
 SWACodeTreemapMorph >> baseColorForNode: aNode [
 	"Dispatch on the active color mode. A minted dataset-metric symbol
@@ -163,6 +163,7 @@ SWACodeTreemapMorph >> baseColorForNode: aNode [
 		(focusedTopic notNil and: [metric dataset kind == #topic])
 			ifTrue: [^ self colorByFocusedTopic: aNode].
 		^ (metric colorForNode: aNode) ifNil: [Color gray: 0.22]].
+	colorMode == #gitChanges ifTrue: [^ self colorByGitChange: aNode].
 	colorMode == #loc ifTrue: [^ self colorByLoc: aNode].
 	colorMode == #avgloc ifTrue: [^ self colorByAvgLoc: aNode].
 	colorMode == #versions ifTrue: [^ self colorByVersions: aNode].
@@ -185,6 +186,23 @@ SWACodeTreemapMorph >> byteCompositionMode [
 	by author, kind, recency, etc. (and conversely see the composition bar on a
 	LOC-sized layout)."
 	^ self colorMode == #byteComposition
+]
+
+{
+	#category : #editing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:59'
+}
+SWACodeTreemapMorph >> codeChanged [
+	super codeChanged.
+	self invalidateLayout.
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:41'
+}
+SWACodeTreemapMorph >> codeViewKey [
+	^ #codeMap
 ]
 
 {
@@ -270,6 +288,27 @@ SWACodeTreemapMorph >> colorByFocusedTopic: aNode [
 	hueColor ifNil: [^ Color gray: 0.2].
 	"Fade the topic color over the dark tile base by weight (alpha = w)."
 	^ (Color gray: 0.14) mixed: (1.0 - w) with: hueColor
+]
+
+{
+	#category : #coloring,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 18:23'
+}
+SWACodeTreemapMorph >> colorByGitChange: aNode [
+	"Green added, orange modified, red removed. Packages and categories are muted so the
+	changed members inside them stand out; a touched class keeps its full colour, so the
+	classes a change went into read at a glance. Review is a border, see
+	#drawTileFrame:in:on:."
+	| color |
+	color := (self gitStatusOf: aNode)
+		caseOf: {
+			[#added] -> [Color h: 120 s: 0.6 v: 0.8].
+			[#modified] -> [Color h: 30 s: 0.75 v: 0.95].
+			[#removed] -> [Color h: 0 s: 0.65 v: 0.85] }
+		otherwise: [^ Color gray: 0.3].
+	((self hasRenderedChildren: aNode) and: [aNode kind ~~ #class])
+		ifTrue: [^ color alphaMixed: 0.35 with: (Color gray: 0.2)].
+	^ color
 ]
 
 {
@@ -562,6 +601,16 @@ SWACodeTreemapMorph >> containerDuplicatesFor: aContainerNode metric: aMetric [
 ]
 
 {
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:10'
+}
+SWACodeTreemapMorph >> contextViewChanged [
+	"The context is a frame and a dimming layer, so the colour mode stays as chosen."
+	self invalidateLayout.
+	self flushCache.
+]
+
+{
 	#category : #coverage,
 	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:00'
 }
@@ -653,6 +702,22 @@ SWACodeTreemapMorph >> coverageStatus: aStringOrNil [
 	"Set the coverage status line and refresh the chrome/meta line."
 	coverageStatus := aStringOrNil.
 	navPanel ifNotNil: [navPanel refresh]
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWACodeTreemapMorph >> currentFocus [
+	^ currentNode == rootNode ifTrue: [nil] ifFalse: [self focusForNode: currentNode]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> dataPanelExtrasFor: aPane [
+	^ self rangeViewButtonsFor: aPane
 ]
 
 {
@@ -912,6 +977,20 @@ SWACodeTreemapMorph >> drawTileContent: aNode in: screenR on: aCanvas [
 			aCanvas fillRectangle: (x @ screenR top corner: segRight @ screenR bottom)
 				color: assoc value.
 			x := segRight]]
+]
+
+{
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:33'
+}
+SWACodeTreemapMorph >> drawTileFrame: aNode in: screenR on: aCanvas [
+	"Signed-off changes get a blue border inside the mark frame, so a tile can show
+	both, and the fill stays whatever the colour mode says."
+
+	| inset |
+	(self isReviewedChange: aNode) ifFalse: [^ self].
+	inset := (screenR width min: screenR height) > 12 ifTrue: [3] ifFalse: [1].
+	aCanvas frameRectangle: (screenR insetBy: inset) width: 2 color: (Color h: 210 s: 0.85 v: 1.0).
 ]
 
 {
@@ -1196,6 +1275,26 @@ SWACodeTreemapMorph >> exploreNode: aNode [
 ]
 
 {
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:50'
+}
+SWACodeTreemapMorph >> focusOn: aFocus [
+	"Zoom down to aFocus one level at a time, so Back walks back up the same way."
+	| target path |
+	history removeAll.
+	currentNode := rootNode.
+	layoutValid := false.
+	aFocus ifNil: [^ self flushCache].
+	target := self nodeForFocus: aFocus.
+	target ifNil: [^ self flushCache].
+	path := OrderedCollection new.
+	[target notNil and: [target ~~ rootNode]] whileTrue: [
+		path addFirst: target.
+		target := target parent].
+	path do: [:each | self zoomInto: each].
+]
+
+{
 	#category : #topic,
 	#'squeak_changestamp' : 'MCPServer 7/15/2026 11:07'
 }
@@ -1253,6 +1352,23 @@ SWACodeTreemapMorph >> formatWeight: aNumber [
 	m == #invocations ifTrue: [^ aNumber printString, ' calls'].
 	m == #tests ifTrue: [^ aNumber printString, ' tests'].
 	^ aNumber printString, ' LOC'
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> gitRangePackageNames [
+	^ (liveRoot ifNil: [rootNode]) ifNotNil: [:root |
+		(root respondsTo: #packageNames) ifTrue: [root packageNames asArray] ifFalse: [nil]]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
+}
+SWACodeTreemapMorph >> hasRangeViews [
+	^ true
 ]
 
 {
@@ -1347,6 +1463,39 @@ SWACodeTreemapMorph >> isTopicProvenanceActive [
 	^ self topicDataOrNil notNil
 		and: [self activeTopicData notNil
 			or: [colorMode == #topic]]
+]
+
+{
+	#category : #datasets,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 13:18'
+}
+SWACodeTreemapMorph >> keySetUnder: aNode [
+	"As #leafKeySetUnder:, plus the keys of the containers, which is where class-level
+	links such as composition start and end."
+	| keys |
+	keys := self leafKeySetUnder: aNode.
+	aNode withAllChildrenDo: [:each | each crossRefKey ifNotNil: [:key | keys add: key]].
+	^ keys
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:14'
+}
+SWACodeTreemapMorph >> layoutSizeOf: aNode [
+	"With changes only, a container is as big as what changed in it; in a context, as
+	big as its members. A class that is only named has no members to show, and at its
+	full size it would bury the ones that do."
+	| kids |
+	(self showsChangesOnly or: [self filteringContext notNil]) ifFalse: [^ super layoutSizeOf: aNode].
+	kids := self visibleChildrenOf: aNode.
+	(kids isNil or: [kids isEmpty]) ifTrue: [
+		self filteringContext notNil ifTrue: [
+			^ (aNode isKindOf: SWACodeClassNode)
+				ifTrue: [aNode totalSize min: 5]
+				ifFalse: [aNode totalSize]].
+		^ (self gitStatusOf: aNode) ifNil: [0] ifNotNil: [:status | aNode totalSize]].
+	^ kids inject: 0 into: [:sum :each | sum + (self layoutSizeOf: each)]
 ]
 
 {
@@ -1478,7 +1627,7 @@ SWACodeTreemapMorph >> metaInfoStringForNode: aNode [
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 6/29/2026 15:01'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	"Meta line summarising a focused subtree: the primary metric (LOC normally, or
@@ -1486,16 +1635,34 @@ SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	LOC is not the point in a coverage view), node count, distinct authors, and
 	version churn. The coverage totals are summed from the treemap's own overlay
 	values, so they work for both the coverage-weighted openers and the Load/Cover
-	buttons (which overlay onto an LOC-built tree)."
-	| authors nodeCount covered totalWeight metric |
+	buttons (which overlay onto an LOC-built tree).
+	Authors and versions need a sources/changes-file read per method (timeStamp, and a
+	full version-history scan), which on a large package costs tens of seconds -- far
+	more than building and laying out the map. This line is built when the map opens
+	and on every refresh, so it only reports what is ALREADY cached and shows '?'
+	until then. The Author / Versions colour modes (or selecting a node) fill the
+	caches. Only method leaves are visited for authors: a container's #lastAuthor is
+	one of its leaves' authors anyway, and asking it re-walks its whole subtree."
+	| authors nodeCount covered totalWeight metric methods versions stampsKnown versionsKnown |
 	aNode ifNil: [^ ''].
 	authors := Set new.
 	nodeCount := 0.
 	covered := 0.
 	totalWeight := 0.
+	methods := 0.
+	versions := 0.
+	stampsKnown := true.
+	versionsKnown := true.
 	aNode withAllChildrenDo: [:n |
 		nodeCount := nodeCount + 1.
-		n lastAuthor ifNotNil: [:a | authors add: a].
+		(n isKindOf: SWACodeMethodNode) ifTrue: [
+			methods := methods + n methodCount.
+			n hasCachedTimeStamp
+				ifTrue: [n lastAuthor ifNotNil: [:a | authors add: a]]
+				ifFalse: [stampsKnown := false].
+			n hasCachedChangeCount
+				ifTrue: [versions := versions + n changeCount]
+				ifFalse: [versionsKnown := false]].
 		(coverageKind notNil and: [n kind == #method]) ifTrue: [
 			(self coverageValueForNode: n) ifNotNil: [:v |
 				v > 0 ifTrue: [covered := covered + 1. totalWeight := totalWeight + v]]]].
@@ -1506,9 +1673,12 @@ SWACodeTreemapMorph >> metaInfoStringForSubtree: aNode [
 	^ aNode kind asString, ' ', aNode name,
 		metric,
 		'   ', nodeCount printString, ' nodes',
-		'   ', authors size printString, ' authors',
-		'   ', aNode changeCount printString, ' versions',
-		' (', (aNode avgChangeCount asFloat printShowingDecimalPlaces: 1), '/method)'
+		'   ', (stampsKnown ifTrue: [authors size printString] ifFalse: ['?']), ' authors',
+		'   ', (versionsKnown
+			ifTrue: [versions printString, ' versions',
+				' (', ((methods = 0 ifTrue: [0] ifFalse: [versions / methods]) asFloat
+					printShowingDecimalPlaces: 1), '/method)']
+			ifFalse: ['? versions'])
 ]
 
 {
@@ -1640,13 +1810,31 @@ SWACodeTreemapMorph >> provenanceListTitle [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 14:21'
+}
+SWACodeTreemapMorph >> rangeViewChanged [
+	"Live changes keep the colour layer chosen for them, such as read against changed.
+	Uncommitted changes are a diff like a range and coloured as one."
+	(self hasLiveChanges and: [self isAllUncommitted not]) ifFalse: [
+		self colorMode: (self showsGitRange ifTrue: [#gitChanges] ifFalse: [self intrinsicColorMode])].
+	self invalidateLayout.
+	self flushCache.
+]
+
+{
 	#category : #datasets,
-	#'squeak_changestamp' : 'MCPServer 7/1/2026 10:50'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 19:04'
 }
 SWACodeTreemapMorph >> removeDataset: aSWADataset [
 	"Unload a dataset and all its metrics. If the active color or size mode belonged
 	to it, fall back to an intrinsic default."
 	self datasets remove: aSWADataset ifAbsent: [].
+	aSWADataset kind == #peer ifTrue: [
+		"Deregister only when no OTHER dataset of mine still reads that view."
+		aSWADataset source peerView ifNotNil: [:view |
+			(self peerDatasetsOn: view) isEmpty
+				ifTrue: [view removeCrossReferenceDependent: self]]].
 	(self metricsByMode values select: [:m | m dataset == aSWADataset]) do: [:m |
 		m modeSymbol ifNotNil: [:sym |
 			self metricsByMode removeKey: sym ifAbsent: [].
@@ -1717,7 +1905,7 @@ SWACodeTreemapMorph >> selectedNode: aNodeOrNil [
 
 {
 	#category : #duplication,
-	#'squeak_changestamp' : 'MCPServer 7/1/2026 14:31'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
 }
 SWACodeTreemapMorph >> selectedSourceString [
 	"Source text for the Show pane. When a near-duplicate has been picked, show the
@@ -1739,12 +1927,13 @@ SWACodeTreemapMorph >> selectedSourceString [
 				buildDisplayPatchFrom: target sourceString
 				to: from sourceString.
 			^ header, diff].
+	self gitDiffForSelection ifNotNil: [:diff | ^ diff].
 	^ super selectedSourceString
 ]
 
 {
 	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 7/14/2026 11:01'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:18'
 }
 SWACodeTreemapMorph >> selectionInfoString [
 	"Line 2 of the panel info area: info about the CURRENTLY SELECTED node only
@@ -1752,7 +1941,7 @@ SWACodeTreemapMorph >> selectionInfoString [
 	nothing is selected. (SWAPane content protocol.)"
 	^ selectedNode
 		ifNil: ['']
-		ifNotNil: [:n | self metaInfoStringForNode: n]
+		ifNotNil: [:n | (self metaInfoStringForNode: n), (self lastChangeInfoFor: n)]
 ]
 
 {
@@ -1787,6 +1976,79 @@ SWACodeTreemapMorph >> setDecorationMode: aSymbol [
 ]
 
 {
+	#category : #drawing,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 15:59'
+}
+SWACodeTreemapMorph >> shouldLayoutChildrenOf: aNode [
+	"As the superclass, except at #package depth. The code tree nests sub-packages
+	(SqueakXR / Tests / Objects), so stopping at the FIRST package would hide exactly
+	the structure that depth asks for: a package keeps expanding while it still has
+	package children.
+
+	And at that depth nothing BUT a package may expand -- a package holding both
+	sub-packages and classes of its own would otherwise spill those classes, which
+	then expand into their protocols, because the generic rule only ever stops at
+	nodes whose kind IS the leaf kind."
+	| nodeKind |
+	(aNode children isNil or: [aNode children isEmpty]) ifTrue: [^ false].
+	leafKind == #package ifFalse: [^ super shouldLayoutChildrenOf: aNode].
+	nodeKind := (aNode respondsTo: #kind) ifTrue: [aNode kind] ifFalse: [nil].
+	nodeKind == #root ifTrue: [^ true].
+	nodeKind == #package ifFalse: [^ false].
+	^ aNode children anySatisfy: [:each |
+		(each respondsTo: #kind) and: [each kind == #package]]
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> showGitChanges: aDictionary [
+	self showRangeTree: aDictionary.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'jl-MCPServer 12/4/2026 15:00'
+}
+SWACodeTreemapMorph >> showRepositories: aDictionary [
+	| root names |
+	root := liveRoot ifNil: [^ self].
+	names := Set new.
+	aDictionary do: [:each | names addAll: each].
+	root
+		addPackages: (names reject: [:each | root packageNames includes: each]) asArray;
+		repositories: aDictionary.
+	navPanel ifNotNil: [:panel |
+		panel renameCodeRootToItsPackages.
+		panel rebuildCodeMap].
+]
+
+{
+	#category : #context,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:03'
+}
+SWACodeTreemapMorph >> supportsContext [
+	^ true
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:49'
+}
+SWACodeTreemapMorph >> supportsGitRange [
+	^ true
+]
+
+{
+	#category : #switching,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> takeOverRootFrom: aView [
+	self takeOverRangeRootsFrom: aView.
+]
+
+{
 	#category : #coverage,
 	#'squeak_changestamp' : 'MCPServer 6/25/2026 12:24'
 }
@@ -1800,6 +2062,14 @@ SWACodeTreemapMorph >> testProvenanceNoteForNode: aNode [
 		'covers ', methods size printString, ' method',
 		(methods size = 1 ifTrue: [''] ifFalse: ['s']),
 		' (shown in green)'
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> toggleReviewedUnder: aNode [
+	self toggleReviewedAllUnder: aNode.
 ]
 
 {
@@ -1856,11 +2126,42 @@ SWACodeTreemapMorph >> topicProvenanceTitleFor: aNode [
 ]
 
 {
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:39'
+}
+SWACodeTreemapMorph >> updateReviewMarkers [
+	gitStatusCache := nil.
+	self flushCacheKeepingSelection.
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 15:45'
+}
+SWACodeTreemapMorph >> updateWindowLabel [
+	"The code map keeps its own title; the range is named in the Data flap."
+	navPanel ifNotNil: [:panel | panel view == self ifTrue: [panel updateCodeMapWindowLabel]]
+]
+
+{
 	#category : #marks,
 	#'squeak_changestamp' : 'MCPServer 7/17/2026 13:01'
 }
 SWACodeTreemapMorph >> viewKind [
 	^ #codeMap
+]
+
+{
+	#category : #'git range',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 17:14'
+}
+SWACodeTreemapMorph >> visibleChildrenOf: aNode [
+	| kids |
+	(self showsChangesOnly or: [self filteringContext notNil]) ifFalse: [^ super visibleChildrenOf: aNode].
+	kids := aNode children ifNil: [^ nil].
+	^ kids select: [:each |
+		(self showsChangesOnly not or: [(self gitStatusOf: each) notNil])
+			and: [(self isContextHidden: each) not]]
 ]
 
 {

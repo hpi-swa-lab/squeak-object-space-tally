@@ -39,7 +39,8 @@ Class {
 		'maxCommits',
 		'sinceDate',
 		'packagePattern',
-		'rootLabel'
+		'rootLabel',
+		'newestCommitsCache'
 	],
 	#category : #'SWA-GitMap',
 	#'squeak_changestamp' : '<historical>'
@@ -274,6 +275,14 @@ SWAGitHistory >> branchName [
 ]
 
 {
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:54'
+}
+SWAGitHistory >> branchNames [
+	^ self localBranchNames, self remoteBranchNames
+]
+
+{
 	#category : #building,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:56'
 }
@@ -312,6 +321,26 @@ SWAGitHistory >> buildTreeProgress: aTwoArgBlockOrNil [
 ]
 
 {
+	#category : #'member history',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAGitHistory >> changeInfoOf: aCommit [
+	"String -> String, so it can go into a mark's provenance."
+	| info |
+	info := Dictionary new
+		at: 'lastChangeCommit' put: ([aCommit hexHash first: 7] on: Error do: [:e | '?']);
+		at: 'lastChangeDate' put: (self timeStampOf: aCommit) printString;
+		at: 'lastChangeAuthor' put: ([aCommit author name asString] on: Error do: [:e | '?']);
+		at: 'lastChangeSummary' put: (self summaryOf: aCommit);
+		yourself.
+	(self isImageCommit: aCommit) ifTrue: [
+		info
+			at: 'lastChangeCommit' put: 'CURRENT';
+			at: 'lastChangeSummary' put: 'not committed yet'].
+	^ info
+]
+
+{
 	#category : #building,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:55'
 }
@@ -335,7 +364,7 @@ SWAGitHistory >> childNamed: aKey kind: aKind label: aLabel under: aParentNode i
 
 {
 	#category : #scanning,
-	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:54'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 16:27'
 }
 SWAGitHistory >> codeChangesForCommit: aCommit [
 	"The GSCodeChanges this commit introduced relative to its FIRST parent --
@@ -345,17 +374,11 @@ SWAGitHistory >> codeChangesForCommit: aCommit [
 
 	The root commit (no parents) is diffed against nothing, so its whole tree
 	arrives as additions -- correct, but big."
-	| parent changeSets |
-	changeSets := [
+	| parent |
+	^ [
 		parent := aCommit parents isEmpty ifTrue: [nil] ifFalse: [aCommit firstParent].
-		workingCopy changeSetsFromCommit: parent toCommit: aCommit]
-			on: Error do: [:e | ^ #()].
-	^ changeSets
-		inject: OrderedCollection new
-		into: [:acc :cs |
-			(cs isKindOf: GSCodeChangeSet)
-				ifTrue: [acc addAll: ([cs changes] on: Error do: [:e | #()])].
-			acc]
+		workingCopy changesFromCommit: parent toCommit: aCommit]
+			on: Error do: [:e | #()]
 ]
 
 {
@@ -371,7 +394,59 @@ SWAGitHistory >> commitLabelFor: aCommit [
 
 {
 	#category : #scanning,
-	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:54'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:32'
+}
+SWAGitHistory >> commitNamed: aString [
+	"A branch's tip commit -- this image's branch, or a remote one as 'origin/main' --
+	or the commit a hash prefix names. CURRENT is the image itself."
+	| unitOfWork objectId |
+	aString isEmptyOrNil ifTrue: [^ nil].
+	aString = 'CURRENT' ifTrue: [^ self imageCommit].
+	(self refNameOf: aString) ifNotNil: [:ref |
+		unitOfWork := self gitUnitOfWork.
+		objectId := [unitOfWork resolveRef: ref] on: Error do: [:e | nil].
+		^ objectId ifNotNil: [[unitOfWork objectNamed: objectId] on: Error do: [:e | nil]]].
+	^ self commitWithHexPrefix: aString
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:02'
+}
+SWAGitHistory >> commitWithHexPrefix: aHexPrefix [
+	"The commit whose hash starts with aHexPrefix on any branch, or nil -- also nil
+	when the prefix names more than one commit."
+	| unitOfWork commits |
+	unitOfWork := self gitUnitOfWork.
+	commits := (self objectNamesWithPrefix: aHexPrefix) asArray
+		collect: [:each | [unitOfWork objectNamed: each] on: Error do: [:e | nil]]
+		thenSelect: [:each | each isKindOf: GitCommit].
+	^ commits size = 1 ifTrue: [commits first] ifFalse: [nil]
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/21/2026 16:34'
+}
+SWAGitHistory >> commitsBackTo: aHexPrefix [
+	"The first-parent chain from the head commit down to, but NOT including, the commit
+	whose hash starts with aHexPrefix -- what `git log --first-parent BASE..HEAD` lists.
+	Answers everything it walked if the prefix is never found, so a wrong hash reads as
+	'the whole history' rather than as an error."
+
+	| result current |
+	result := OrderedCollection new.
+	current := workingCopy headCommit.
+	[current isNil] whileFalse: [
+		(([current hexHash] on: Error do: [:e | '']) beginsWith: aHexPrefix) ifTrue: [^ result].
+		result add: current.
+		current := current parents isEmpty ifTrue: [nil] ifFalse: [current firstParent]].
+	^ result
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:17'
 }
 SWAGitHistory >> commitsToScan [
 	"The commits to diff, OLDEST FIRST. GitCommit>>ancestors answers the
@@ -381,13 +456,43 @@ SWAGitHistory >> commitsToScan [
 	| anc |
 	commits ifNotNil: [^ commits].
 	workingCopy ifNil: [^ commits := #()].
-	anc := [workingCopy headCommit ancestors] on: Error do: [:e | ^ commits := #()].
+	anc := [maxCommits
+		ifNil: [workingCopy headCommit ancestors]
+		ifNotNil: [self newestCommits: maxCommits]] on: Error do: [:e | ^ commits := #()].
 	anc ifNil: [^ commits := #()].
-	maxCommits ifNotNil: [anc := anc first: (maxCommits min: anc size)].
 	sinceDate ifNotNil: [
 		anc := anc select: [:c |
 			[c author timeStamp asDate >= sinceDate] on: Error do: [:e | true]]].
 	^ commits := anc asArray reversed
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAGitHistory >> firstParentOf: aCommit [
+	"The image commit is written parentless, but it stands on the head commit."
+	(self isImageCommit: aCommit) ifTrue: [^ workingCopy headCommit].
+	^ aCommit parents ifEmpty: [nil] ifNotEmpty: [:parents | parents first]
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:02'
+}
+SWAGitHistory >> gitUnitOfWork [
+	^ workingCopy fsgitRepository repository unitOfWork
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:32'
+}
+SWAGitHistory >> imageCommit [
+	"The image as it is now, written as a parentless commit -- what the Git Browser
+	diffs against for its changes to commit. GitS caches it and drops the cache on
+	every code change."
+	^ workingCopy withUnitOfWork: [workingCopy createImageCommit]
 ]
 
 {
@@ -400,6 +505,14 @@ SWAGitHistory >> initialize [
 ]
 
 {
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAGitHistory >> isImageCommit: aCommit [
+	^ aCommit notNil and: [aCommit == workingCopy imageCommitCache cachedCommit]
+]
+
+{
 	#category : #building,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:55'
 }
@@ -409,6 +522,34 @@ SWAGitHistory >> labelPrefixFor: anOperationKind [
 	anOperationKind == #added ifTrue: [^ '+ '].
 	anOperationKind == #removed ifTrue: [^ '- '].
 	^ ''
+]
+
+{
+	#category : #'member history',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/27/2026 16:33'
+}
+SWAGitHistory >> lastChangeOfMember: aKey inFile: aPath from: aCommit [
+	"The commit that last changed the member aKey -- 'Foo>>bar', 'Foo class>>bar',
+	'Foo>>#ivar', 'Foo (comment)' or 'Foo' -- following first parents back from
+	aCommit; nil if it never changed within the walked history. Commits whose class
+	file kept its blob are skipped without reading it, so the cost is one tree lookup
+	per commit plus a parse wherever the file changed."
+	| current state blob texts |
+	texts := Dictionary new.
+	current := aCommit.
+	blob := [current hexHashAtPath: aPath] on: Error do: [:e | nil].
+	state := self memberText: aKey inBlob: blob cache: texts.
+	1 to: 2000 do: [:step | | parent parentBlob |
+		parent := [self firstParentOf: current]
+			on: Error do: [:e | nil].
+		parent ifNil: [^ state ifNil: [nil] ifNotNil: [current]].
+		parentBlob := [parent hexHashAtPath: aPath] on: Error do: [:e | nil].
+		(parentBlob ~= blob
+			and: [(self memberText: aKey inBlob: parentBlob cache: texts) ~= state])
+				ifTrue: [^ current].
+		blob := parentBlob.
+		current := parent].
+	^ nil
 ]
 
 {
@@ -477,6 +618,21 @@ SWAGitHistory >> leafFor: aCodeChange commit: aCommit at: aTimeStamp [
 ]
 
 {
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:54'
+}
+SWAGitHistory >> localBranchNames [
+	"This image's branches, the ones the Git Browser shows. GitS keeps them under
+	refs/squeak/<image>/heads; refs/heads belongs to whatever command-line checkout last
+	ran in the directory, and its main can be far behind."
+	| names |
+	names := OrderedCollection new.
+	[workingCopy branchesDo: [:ref | names add: (workingCopy branchBasename: ref)]]
+		on: Error do: [:e | ].
+	^ names asSortedCollection asArray
+]
+
+{
 	#category : #building,
 	#'squeak_changestamp' : 'MCPServer 8/4/2026 10:55'
 }
@@ -503,6 +659,106 @@ SWAGitHistory >> maxCommits: anIntegerOrNil [
 	Invalidates the cached commit window."
 	maxCommits := anIntegerOrNil.
 	commits := nil
+]
+
+{
+	#category : #'member history',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAGitHistory >> memberText: aKey in: someDefinitions [
+	| className member classDefinition |
+	className := aKey copyUpTo: $>.
+	classDefinition := someDefinitions detect: [:each | each isClassDefinition] ifNone: [nil].
+	(aKey endsWith: ' (comment)') ifTrue: [
+		^ classDefinition ifNotNil: [:each | each comment ifNotNil: [:text | text asString]]].
+	(aKey includesSubstring: '>>') ifFalse: [
+		^ classDefinition ifNotNil: [:each | each definitionString]].
+	member := aKey copyAfter: $>.
+	member := member copyAfter: $>.
+	(member beginsWith: '#') ifTrue: [
+		^ (classDefinition notNil and: [classDefinition instVarNames includes: member allButFirst])
+			ifTrue: [member]
+			ifFalse: [nil]].
+	^ (someDefinitions
+		detect: [:each |
+			each isMethodDefinition
+				and: [each selector = member asSymbol
+				and: [each classIsMeta = (className endsWith: ' class')]]]
+		ifNone: [nil]) ifNotNil: [:each | each source asString]
+]
+
+{
+	#category : #'member history',
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:17'
+}
+SWAGitHistory >> memberText: aKey inBlob: aBlobHash cache: aDictionary [
+	"The member's text in one version of its class file, nil where it does not exist."
+	| definitions |
+	aBlobHash ifNil: [^ nil].
+	definitions := aDictionary at: aBlobHash ifAbsentPut: [
+		[TonelParser parseString: (self gitUnitOfWork objectNamed: aBlobHash) bytes asString]
+			on: Error do: [:e | #()]].
+	^ self memberText: aKey in: definitions
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:19'
+}
+SWAGitHistory >> newestCommits: aCount [
+	"The newest commits, HEAD first -- git log -n. Held on the instance: every commit
+	object comes off disk at about 100 ms and the From/To menus ask for this list each
+	time they pop up, while a cache on the class would keep every repository ever
+	browsed alive in the image."
+
+	| head hash |
+	workingCopy ifNil: [^ #()].
+	head := [workingCopy headCommit] on: Error do: [:e | nil].
+	head ifNil: [^ #()].
+	hash := [head hexHash] on: Error do: [:e | nil].
+	"Reuse the earlier walk while HEAD has not moved and it went at least as deep."
+	(newestCommitsCache notNil
+		and: [(newestCommitsCache at: 1) = hash
+		and: [(newestCommitsCache at: 2) >= aCount]])
+		ifFalse: [newestCommitsCache := Array
+			with: hash
+			with: aCount
+			with: (self walkNewestCommits: aCount from: head)].
+	^ (newestCommitsCache at: 3) first: (aCount min: (newestCommitsCache at: 3) size)
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:02'
+}
+SWAGitHistory >> objectNamesWithPrefix: aHexPrefix [
+	"Every object name starting with aHexPrefix, on whatever branch. Only the loose
+	objects' directory for the first byte and each pack index's fanout bucket for it
+	are read: enumerating the packs themselves takes nine seconds."
+	| prefix firstByte names |
+	prefix := aHexPrefix asString asLowercase.
+	(prefix size >= 4 and: [prefix allSatisfy: [:each | '0123456789abcdef' includes: each]])
+		ifFalse: [^ #()].
+	firstByte := Integer readFrom: (prefix first: 2) base: 16.
+	names := Set new.
+	self gitUnitOfWork objectStores do: [:store |
+		(store isKindOf: GitLooseObjectStore) ifTrue: [ | directory |
+			directory := store baseDir / 'objects' / (prefix first: 2).
+			directory exists ifTrue: [
+				directory files do: [:each | | name |
+					name := (prefix first: 2), each basename.
+					(name beginsWith: prefix) ifTrue: [names add: name]]]].
+		(store isKindOf: GitPackedObjectStore) ifTrue: [
+			store packs do: [:pack | | index low high |
+				index := pack indexFile.
+				low := index indexForFanout: firstByte - 1.
+				high := index indexForFanout: firstByte.
+				index readStreamDo: [:stream |
+					low to: high - 1 do: [:position | | name |
+						stream position: position * 20 + index hashStreamStart.
+						name := (stream next: 20) asHexHash.
+						(name beginsWith: prefix) ifTrue: [names add: name]]]]]].
+	^ names
 ]
 
 {
@@ -568,6 +824,30 @@ SWAGitHistory >> packagePattern: aStringOrNil [
 	"Keep only changes whose Monticello package name matches this glob
 	(e.g. 'SWA-*'). nil = every package in the repository."
 	packagePattern := aStringOrNil
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:54'
+}
+SWAGitHistory >> refNameOf: aString [
+	(self localBranchNames includes: aString) ifTrue: [^ workingCopy branchName: aString].
+	(self remoteBranchNames includes: aString) ifTrue: [^ 'refs/remotes/', aString].
+	^ nil
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 14:54'
+}
+SWAGitHistory >> remoteBranchNames [
+	"Remote-tracking branches as 'origin/main'."
+	| names |
+	names := OrderedCollection new.
+	[workingCopy remoteRefsDo: [:ref |
+		(ref endsWith: '/HEAD') ifFalse: [names add: (ref allButFirst: 'refs/remotes/' size)]]]
+		on: Error do: [:e | ].
+	^ names asSortedCollection asArray
 ]
 
 {
@@ -645,6 +925,23 @@ SWAGitHistory >> treeForLastCommits: n [
 	self maxCommits: n.
 	commits := nil.
 	^ self buildTree
+]
+
+{
+	#category : #scanning,
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 18:17'
+}
+SWAGitHistory >> walkNewestCommits: aCount from: aCommit [
+	"GitCommit>>ancestors walks the WHOLE history before it answers -- 34 s for 485
+	commits here -- so stop the walker once we have the window we asked for."
+
+	| walker collected |
+	collected := OrderedCollection new.
+	walker := GitHistoryWalker new.
+	walker startingFrom: aCommit do: [:commit |
+		collected add: commit.
+		collected size >= aCount ifTrue: [walker stop]].
+	^ collected asArray
 ]
 
 {

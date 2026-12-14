@@ -7,16 +7,16 @@ Layout mirrors SRMorphPanel: a child SRMeshObject carrying a vertical unit quad 
 "
 Class {
 	#name : #SRGCStats,
-	#superclass : #SRObject,
+	#superclass : #SRPanel,
 	#instVars : [
 		'source',
-		'fastTexture',
 		'meshObject',
 		'panel',
 		'labelFont',
 		'suspended',
 		'periodMillis',
-		'lastPaintMillis'
+		'lastPaintMillis',
+		'texture'
 	],
 	#category : #'SWA-GCStats',
 	#'squeak_changestamp' : '<historical>'
@@ -66,7 +66,7 @@ SRGCStats class >> xrMenuFullGC: aMenu [
 
 {
 	#category : #'xr menu',
-	#'squeak_changestamp' : 'MCPServer 8/13/2026 15:10'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:43'
 }
 SRGCStats class >> xrMenuSpawn: aMenu [
 	<xrMenu: #(world debug) label: 'GC Stats (Fast)' priority: 435>
@@ -75,6 +75,7 @@ SRGCStats class >> xrMenuSpawn: aMenu [
 		position: aMenu position;
 		yourself.
 	aMenu world addChild: stats.
+	stats globalRotation: (stats alignedRotationFor: aMenu world camera globalTranslation).
 	^ stats
 ]
 
@@ -106,7 +107,7 @@ SRGCStats >> addCustomMenuItemsTo: aMenu [
 
 {
 	#category : #'as yet unclassified',
-	#'squeak_changestamp' : 'MCPServer 8/21/2026 10:57'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:44'
 }
 SRGCStats >> buildPanelAndMesh [
 	"Build (or rebuild) the panel model and the textured mesh from scratch. Extracted from
@@ -123,11 +124,11 @@ SRGCStats >> buildPanelAndMesh [
 	panel scaleForFactor: self class textureScale.
 
 	meshObject := SRMeshObject withMesh: SRPlane mesh.
-	"Plane mesh lies in XZ; stand it up to face +Z like SRMorphPanel does."
-	meshObject rotation: (Quaternion angle: 90 axis: Vector3 right).
+	"The same orientation as the SRMorphPanel plane, so the quad faces #forward and aligns like a frame."
+	meshObject rotation: (Quaternion angle: 90 axis: Vector3 right) * (Quaternion angle: 180 axis: Vector3 up).
 	self addChild: meshObject.
 
-	fastTexture := nil.
+	texture := nil.
 	self rebuildSource
 ]
 
@@ -154,29 +155,6 @@ SRGCStats >> collisionGeometry [
 ]
 
 {
-	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 8/13/2026 16:32'
-}
-SRGCStats >> ensureShader [
-	"The backing Form is BGRA (see SRTextureSource), so the quad must draw with the
-	morphicPanel shader which swizzles .bgra on the GPU. Set once, when a GL context
-	exists to load it."
-
-	meshObject material shader ifNil: [
-		SRRenderer hasContext ifTrue: [
-			meshObject material shader: SRShader morphicPanel load]]
-]
-
-{
-	#category : #accessing,
-	#'squeak_changestamp' : 'MCPServer 8/13/2026 13:38'
-}
-SRGCStats >> fastTexture [
-
-	^ fastTexture
-]
-
-{
 	#category : #initialization,
 	#'squeak_changestamp' : 'MCPServer 9/18/2026 14:39'
 }
@@ -187,6 +165,14 @@ SRGCStats >> initialize [
 	periodMillis := 100.
 	lastPaintMillis := Time millisecondClockValue.
 	self buildPanelAndMesh
+]
+
+{
+	#category : #testing,
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 10/20/2026 13:43'
+}
+SRGCStats >> isSolid [
+	^ false
 ]
 
 {
@@ -233,7 +219,7 @@ SRGCStats >> onWorldStopped [
 
 {
 	#category : #stepping,
-	#'squeak_changestamp' : 'MCPServer 9/18/2026 14:44'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 11:16'
 }
 SRGCStats >> paint [
 	"The fps lane already holds every frame of the interval, measured in #step:."
@@ -241,8 +227,8 @@ SRGCStats >> paint [
 	| before |
 	before := Smalltalk vmParameterAt: 34.
 	panel stepGraphsWithDelta: nil.
-	panel renderOn: (GcStatsTextureSurface new source: source font: self labelFont).
-	source notifyTextureChanged.
+	source editDo: [:each |
+		panel renderOn: (GcStatsTextureSurface new source: each font: self labelFont)].
 	panel discountBytes: (Smalltalk vmParameterAt: 34) - before.
 	lastPaintMillis := Time millisecondClockValue.
 ]
@@ -273,21 +259,18 @@ SRGCStats >> periodMillis: anInteger [
 
 {
 	#category : #layout,
-	#'squeak_changestamp' : 'MCPServer 8/21/2026 10:58'
+	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 11:16'
 }
 SRGCStats >> rebuildSource [
-	"(Re)build the pixel buffer, GPU texture and quad aspect for the current label font.
-	Layout: [fps label strip][fps graph][mem label strip][mem graph]."
-
+	"The panel's graph forms and label font are already at the native texture resolution, so the texture is their actual size."
 	| extent |
-	"The panel computes the composited size from its graph forms and our label font.
-	Graph forms and the label font are already at the render scale (native texture
-	resolution), so the texture is their actual size -- real pixels, no upscaling."
 	extent := panel extentFor: (GcStatsTextureSurface new source: nil font: self labelFont).
-	source := SRTextureSource width: extent x height: extent y fill: GcGraph backgroundColor.
-	fastTexture := SRFastTexture on: source.
-	meshObject material texture: fastTexture.
-	meshObject scale: (Vector3 x: 1.0 y: 1.0 z: extent y / extent x)
+	source := SRTextureSourceForm width: extent x height: extent y fill: GcGraph backgroundColor.
+	texture := SRTexture withSource: source.
+	meshObject material
+		shader: SRShader morphicPanel;
+		texture: texture.
+	meshObject scale: (Vector3 x: 1.0 y: 1.0 z: extent y / extent x).
 ]
 
 {
@@ -313,22 +296,6 @@ SRGCStats >> remove [
 ]
 
 {
-	#category : #rendering,
-	#'squeak_changestamp' : 'MCPServer 8/21/2026 10:51'
-}
-SRGCStats >> renderOn: aSRRenderer [
-	"Push this frame's pixel changes to the GPU while the GL context is live. The
-	child SRMeshObject draws the quad itself via the tree walk."
-
-	"Only touch GL when a context is live, and never let a transient texture-rebuild error
-	propagate: SRFrame>>renderObjects would flag us badRender: true and skip us forever."
-	suspended == true ifTrue: [^ self].
-	SRRenderer hasContext ifFalse: [^ self].
-	self ensureShader.
-	[fastTexture syncToGpu] on: Error do: [:e | "next frame retries the sync"]
-]
-
-{
 	#category : #layout,
 	#'squeak_changestamp' : 'MCPServer 8/13/2026 15:45'
 }
@@ -349,7 +316,7 @@ SRGCStats >> source [
 
 {
 	#category : #stepping,
-	#'squeak_changestamp' : 'MCPServer 9/18/2026 14:38'
+	#'squeak_changestamp' : 'jl-MCPServer 11/25/2026 16:57'
 }
 SRGCStats >> step: deltaTime [
 
@@ -363,7 +330,8 @@ SRGCStats >> step: deltaTime [
 	"Every frame is measured; only every #periodMillis composites and re-uploads the
 	texture, which costs far more than the frame it would be reporting."
 	suspended == true ifTrue: [^ self].
-	panel noteFrameMillis: (deltaTime ifNil: [0]).
+	"SRFrame's deltaTime is in seconds."
+	panel noteFrameMillis: (deltaTime ifNil: [0]) * 1000.
 	lastPaintMillis ifNil: [lastPaintMillis := Time millisecondClockValue].
 	Time millisecondClockValue - lastPaintMillis < self periodMillis ifTrue: [^ self].
 	self paint

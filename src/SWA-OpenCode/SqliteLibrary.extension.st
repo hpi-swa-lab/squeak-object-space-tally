@@ -45,14 +45,16 @@ SqliteLibrary >> apiOpenV2: dbName sqlite: sqlite flags: flags vfs: vfsName [
 
 {
 	#category : #'*SWA-OpenCode',
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 14:23'
+	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 15:40'
 }
 SqliteLibrary >> openReadOnly: aString [
 	"Open an existing database file for reading only. Fails (rather than creating an
 	empty database) if the file is not there."
 	| err ref |
 	ref := SqliteReference new.
-	err := self apiOpenV2: aString sqlite: ref flags: 1 vfs: nil.
+	"1 is SQLITE_OPEN_READONLY, 64 SQLITE_OPEN_URI: a name starting with file: may carry
+	parameters such as immutable=1, any other name is opened as before."
+	err := self apiOpenV2: aString squeakToUtf8 sqlite: ref flags: 1 + 64 vfs: nil.
 	self checkErrorInteger: err.
 	^ ref
 ]

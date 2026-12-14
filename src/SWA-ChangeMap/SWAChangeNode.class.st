@@ -46,24 +46,21 @@ Class {
 
 {
 	#category : #status,
-	#'squeak_changestamp' : 'MCPServer 7/9/2026 17:37'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWAChangeNode >> appearsInVersionHistoryOf: aClass selector: aSelector [
 	"Does this change's exact source appear among the method's logged versions
-	(sources + changes files)? Compared trimmed. Guarded against errors."
+	(sources + changes files)? Compared trimmed. Guarded against errors. The version
+	sources come from SWAMethodInfoCache, so each method's history is read once."
 	| mySrc versions |
 	mySrc := (sourceText ifNil: ['']) withBlanksTrimmed.
 	mySrc isEmpty ifTrue: [^ false].
-	versions := [(VersionsBrowser new
-		scanVersionsOf: (aClass compiledMethodAt: aSelector ifAbsent: [^ false])
-		class: aClass
-		meta: aClass isMeta
-		category: nil
-		selector: aSelector) changeList]
+	versions := [SWAMethodInfoCache versionSourcesOf:
+			(aClass compiledMethodAt: aSelector ifAbsent: [^ false])]
 		on: Error do: [:e | ^ false].
 	versions ifNil: [^ false].
-	^ versions anySatisfy: [:cr |
-		([cr string asString withBlanksTrimmed = mySrc] on: Error do: [:e | false])]
+	^ versions anySatisfy: [:each |
+		each asString withBlanksTrimmed = mySrc]
 ]
 
 {
@@ -138,7 +135,7 @@ SWAChangeNode >> children: aCollection [
 
 {
 	#category : #status,
-	#'squeak_changestamp' : 'MCPServer 7/9/2026 17:37'
+	#'squeak_changestamp' : 'MCPServer (SqueakXR) 11/24/2026 16:22'
 }
 SWAChangeNode >> computeStatusSymbol [
 	"Intrinsic status ignoring the superseded flag. See #statusSymbol."
@@ -150,7 +147,7 @@ SWAChangeNode >> computeStatusSymbol [
 	sel := sel asSymbol.
 	(cls includesSelector: sel) ifFalse: [^ #gone].
 	mySrc := (sourceText ifNil: ['']) withBlanksTrimmed.
-	curSrc := ([(cls sourceCodeAt: sel) asString] on: Error do: [:e | nil]).
+	curSrc := SWAMethodInfoCache sourceOf: (cls compiledMethodAt: sel ifAbsent: [nil]).
 	(curSrc notNil and: [curSrc withBlanksTrimmed = mySrc]) ifTrue: [^ #current].
 	(self appearsInVersionHistoryOf: cls selector: sel) ifTrue: [^ #inHistory].
 	^ #other
