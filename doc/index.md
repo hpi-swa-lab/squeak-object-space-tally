@@ -59,6 +59,7 @@ box in media/swa-landscape.dot, and a re-render of that figure.
 | **Sampling Tracer** (`SWASamplingTracer`) | Where does the time go, without instrumenting? | sampled call tree | us (in-image MessageTally) |
 | **[Sampling Tally](SWAMessageTally.md)** *(stub)* | Where does the time go across the *whole VM*? | sampled call tree | wall us (external st-spy) |
 | **Trace / Flame Chart** (`SWATraceMorph`) | What ran *when*, in which process? | per-process lanes of spans | one box per call |
+| **[Process Lanes](gallery/process-lanes.md)** (`SWAProcessSampler`) | Which process has the CPU, which is starved or blocked, and what stalls the VM -- GC, FFI, file, drawing? | -- (per-process lanes over time) | state share per column; stall ms by cause |
 
 **Space** -- which objects exist, who made them, who keeps them:
 

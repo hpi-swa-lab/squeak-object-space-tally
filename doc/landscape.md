@@ -52,6 +52,7 @@ Fifteen tools. `Key` is the identity a result is attached to.
 | Survivor Census | space | object | instant | hash fingerprints | class |
 | Alloc Tracer | space | event | interval | wrapper | `crossRefKey` |
 | GC Stats / Recorder | space | VM | series | VM counters | t only |
+| Process Lanes | execution | event, external | series | in-image sampler + wrappers on FFI / file prims | t, process |
 | Memory Graph | space | OS process | series | `/proc`, NVML | t only |
 
 ## 2. The four-way subject partition
@@ -120,8 +121,10 @@ attributes creation.
 
 ### 3.3 The unjoined family
 
-GC Stats, GC Recorder and Memory Graph produce continuous signals with a time
-axis and no `crossRefKey`. They are the only tools not on the join. They are
+GC Stats, GC Recorder, Memory Graph and Process Lanes produce continuous signals
+with a time axis and no `crossRefKey`. They are the only tools not on the join;
+Process Lanes keys its lanes by process, and its blocking sites are methods that
+nothing projects onto the code yet. They are
 read against the others by shared clock, not by shared key; the Trace draws the
 same counters as bands over its lanes.
 
@@ -178,8 +181,8 @@ Present coverage, from the inventory in section 1:
 |---|---|---|---|---|
 | **code** | Code Map, Class Diagram, Duplication, Topic Model | — | — | Change Map, Git Map, OpenCode Access |
 | **object** | (weak: class summary) | Space Tally, Heap Diff, Survivor Diff, Young Space Tally, Survivor Census | — | — |
-| **event** | — | Change Trace, GC markers | Coverage, the three tallies, both samplers, Trace, Alloc Tracer | (weak: scavenge rate) |
-| **external** | — | Memory Probe | — | Memory Graph, GC Stats |
+| **event** | — | Change Trace, GC markers | Coverage, the three tallies, both samplers, Trace, Alloc Tracer | Process Lanes (state per process); (weak: scavenge rate) |
+| **external** | — | Memory Probe | Process Lanes call watch (FFI / file calls, VM stalls) | Memory Graph, GC Stats |
 
 The four subjects are four cells of this grid (code/timeless, code/series,
 event/interval, object/instant) plus the external row. The grid is worth
@@ -193,8 +196,8 @@ inspection, and add several that inspection missed:
 | object / interval | object lifetimes and age distribution |
 | object / series | population per class over time (GC Stats gives aggregate bytes only) |
 | event / timeless | the set of possible events, i.e. the static call graph |
-| event / series | event rate per key: calls/s, exceptions/s |
-| external / interval | duration of an FFI, GL, file or socket call |
+| event / series | event rate per key: calls/s, exceptions/s (Process Lanes gives states per process, not per key) |
+| external / interval | GL and socket call duration (Process Lanes times FFI and file calls since 2026-12-14; GL only on request, sockets not at all) |
 
 Two further axes are already implicit in the figure and should be named
 separately, since they are currently conflated:
@@ -252,8 +255,8 @@ same image.
 | Call graph, coupling, fan-in/out, package dependencies | event/timeless | Code Map, into Class Diagram |
 | Complexity beyond LOC: branches, nesting, send count | code/timeless | Code Map |
 | Failure and exception history | — (omitted dimension: correctness) | new dataset |
-| Process states, blocking attribution | event/interval | Trace |
-| FFI / GL / file / socket duration | external/interval | Trace, tally family |
+| ~~Process states, blocking attribution~~ | event/interval | done 2026-12-14: [Process Lanes](gallery/process-lanes.md); not yet drawn into the Trace's lanes |
+| GL / socket duration (FFI and file: Process Lanes) | external/interval | Process Lanes call watch, tally family |
 | Argument and collection-size distributions | event/timeless | tally family |
 | Object age distribution | object/interval | Space Tally |
 | Allocation site for an arbitrary live object | object/interval | Alloc Tracer |

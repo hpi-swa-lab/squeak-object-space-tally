@@ -148,6 +148,11 @@ Which view claims which aspect is READ FROM THE IMAGE too:
 | | | reaction level | **Which subscriber** is the expensive one? | | **TODO** `changetrace-reactions.png` |
 | **[GC Stats](gc-stats.md)** | process · Look | -- | What is the *heap* doing over time? No `crossRefKey` -- joined by **clock**, not key | `SWA Process: GC Stats` | `gallery-gcstats.png` |
 | **[Memory Stats](memory-stats.md)** | process · Look | -- | What is the whole *process* doing -- FFI, GPU, VRAM? Also clock-joined only | `SWA Process: Memory Stats` | `gallery-memorystats.png` |
+| **[Process Lanes](process-lanes.md)** | process · Look | -- | Which *Squeak process* has the CPU, which one is **starved**, and what holds the whole VM? Clock-joined | `SWA Process: Process Lanes` | `gallery-processlanes.png` |
+| | | lane states | run / **ready** / sleep / lock / socket / queue / wait per process, stacked per column | | `gallery-processlanes.png` |
+| | | VM stall lane | How late the sampler woke, by cause: GC / FFI / file / idle / BitBlt / GL / unknown | | `gallery-processlanes.png` |
+| | | queues, frame time | Input and deferred-message **backlog**; mean XR frame time | | `gallery-processlanes.png` |
+| | | call watch | Which **FFI or file call** stalled the VM; per-method counts, totals and file callers | menu `watch FFI + file calls` | **TODO** `processlanes-report.png` |
 | **[The view layer](view-layer.md)** | -- | -- | Not a tool: the chrome, the dataset machinery, the Packages list | -- | `gallery-viewlayer.png` |
 | | | Source flap | Details / source / covering-tests panes -- see [source.md](source.md) | | `codemap-show-source-details.png` |
 | **Scenarios** -- products of two axes | | | *Where the suite earns its keep: area asks one question, colour asks another, and the answer is the tiles that are extreme in both.* | | |

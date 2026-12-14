@@ -103,7 +103,7 @@ Bump the date in the heading when you re-run it.
 | SWA-MessageTally | 14 | the whole time/allocation family: `SWASamplingTally` (external), `SWASamplingTracer` (in-image), flamegraph + treemap/overlay, `SWAStructure`, the wrapper lineage `SWATallyWrapper` -> `SWATimingWrapper` -> `SWATraceWrapper` -> `SWAStepTraceWrapper`, `SWATraceSeries`, `SWATraceMarker`, `SWAAllocTracer` + `SWAAllocFlamegraphMorph` |
 | SWA-Timeline | 10 | `SWATemporalView` -> `SWATimelineMorph` / `SWACalendarMorph` / `SWATraceMorph` (flame chart); the live-edit recorder `SWAChangeTraceRecorder` + `SWAInstrumentedActionSequence` + nodes |
 | SWA-HeapDiff | 5 | `SWAHeapDiff`, `SWASurvivorDiff`, `SWAYoungSpaceTally`, `SWAYoungSpaceState`, `SWAHeapDiffSpaceTally` |
-| SWA-GCStats | 21 | the live GC/fps strips (`GcGraph` family, `GcStatsPanel` + surfaces), the recorded counterpart `SRGCRecorder`, `SRSurvivorCensus`, and the XR-side `SRGCStats` |
+| SWA-GCStats | 27 | the live GC/fps strips (`GcGraph` family, `GcStatsPanel` + surfaces), the recorded counterpart `SRGCRecorder`, `SRSurvivorCensus`, the XR-side `SRGCStats`; Process Lanes: `SWAProcessSampler`, `SWAProcessLanesMorph`, and the call watch `SWAExternalCallWatch` + `SWAExternalCallWrapper` (an `SWAMethodWrapper`) |
 | SWA-Memory-Graph | 6 | `SWAMemoryProbe` (`/proc`, NVML), `SWAMemoryGraphMorph` + the RSS/GPU/VRAM strips |
 | SWA-ChangeMap | 4 | `SWAChangeNode`, `SWAChangeParser`, `SWAChangeTreemapMorph`/`Overlay` |
 | SWA-GitMap | 5 | `SWAGitHistory` (GitS commit scanner), `SWAGitNode`, `SWAGitTreemapMorph`/`Overlay`, `SWAGitChurnData` |
@@ -373,6 +373,13 @@ in how they select their object set:
 `SRGCRecorder` and `SWAMemoryProbe` are the continuous counterpart: preallocated
 integer buffers (no allocation while recording) and `/proc` / NVML reads for the
 bytes that live outside the object memory.
+
+`SWAProcessSampler` follows the same rule for the scheduler: a process at
+`timingPriority - 1` writes process states, its own lateness, GC milliseconds, queue
+depths and `SRWorld frameCount` into rings allocated once; it allocates only when a
+process first appears and when a stall keeps its stack. It reads `SharedQueue`s
+without their lock, since a priority-79 process waiting on a priority-30 holder would
+distort what it measures. See [gallery/process-lanes.md](gallery/process-lanes.md).
 
 ## 9. Cross-cutting mechanisms worth naming
 

@@ -60,6 +60,8 @@ digraph SWALandscape {
     <TR><TD BGCOLOR="#fff2cc"><B>Sampling Tally</B><BR/><FONT POINT-SIZE="9">external st-spy, wall us,<BR/>whole VM incl. primitives</FONT></TD></TR>
     <TR><TD><FONT POINT-SIZE="9" COLOR="#777777">when exactly, in which process?</FONT></TD></TR>
     <TR><TD BGCOLOR="#fce5cd"><B>Trace / Flame Chart</B><BR/><FONT POINT-SIZE="9">one span per call, per-process<BR/>lanes, GC marks, memory bands</FONT></TD></TR>
+    <TR><TD><FONT POINT-SIZE="9" COLOR="#777777">who has the CPU, who waits, what holds the VM?</FONT></TD></TR>
+    <TR><TD BGCOLOR="#fff2cc"><B>Process Lanes</B><BR/><FONT POINT-SIZE="9">run / ready / blocked per process,<BR/>VM stalls by cause, FFI + file call watch</FONT></TD></TR>
    </TABLE>
   </TD>
 
@@ -111,8 +113,7 @@ digraph SWALandscape {
   <TD PORT="execution" VALIGN="TOP">
    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="4" CELLPADDING="5" COLOR="#cc0000" STYLE="ROUNDED,DASHED">
     <TR><TD><FONT COLOR="#cc0000" POINT-SIZE="11"><B>nothing measures this: EXECUTION</B></FONT></TD></TR>
-    <TR><TD><FONT COLOR="#cc0000"><B>Scheduling</B></FONT><BR/><FONT POINT-SIZE="9">lanes, but no run / ready / wait states<BR/>and no attribution of blocking</FONT></TD></TR>
-    <TR><TD><FONT COLOR="#cc0000"><B>The outside boundary</B></FONT><BR/><FONT POINT-SIZE="9">FFI / GL / file / socket time is<BR/>indistinguishable from primitive self time</FONT></TD></TR>
+    <TR><TD><FONT COLOR="#cc0000"><B>The outside boundary, partly</B></FONT><BR/><FONT POINT-SIZE="9">FFI and file calls are timed;<BR/>GL only on request, sockets not at all</FONT></TD></TR>
     <TR><TD><FONT COLOR="#cc0000"><B>Values</B></FONT><BR/><FONT POINT-SIZE="9">no argument distributions,<BR/>no collection sizes</FONT></TD></TR>
    </TABLE>
   </TD>
