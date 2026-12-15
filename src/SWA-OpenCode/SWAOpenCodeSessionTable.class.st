@@ -237,7 +237,7 @@ SWAOpenCodeSessionTable >> list [
 
 {
 	#category : #menus,
-	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 14:19'
+	#'squeak_changestamp' : 'jl-MCPServer 12/14/2026 17:35'
 }
 SWAOpenCodeSessionTable >> listMenu: aMenu [
 	"Sorting, then everything the button bar does NOT carry: the older per-session
@@ -257,6 +257,8 @@ SWAOpenCodeSessionTable >> listMenu: aMenu [
 	self selectedSession ifNotNil: [:s |
 		aMenu addLine.
 		aMenu add: 'conversation (boxes) of this session' target: self selector: #openSelectedConversation.
+		(self respondsTo: #openSelectedRecording) ifTrue: [
+			aMenu add: 'open in XR inspector (voice, hand-offs, sessions)' target: self selector: #openSelectedRecording].
 		aMenu add: 'treemap of this session' target: self selector: #openSelectedTreemap].
 	aMenu addLine.
 	aMenu add: 'ALL: files the project touched' target: self selector: #openAllFiles.

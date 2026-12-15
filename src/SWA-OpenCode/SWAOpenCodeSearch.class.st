@@ -111,13 +111,15 @@ SWAOpenCodeSearch >> list [
 
 {
 	#category : #menus,
-	#'squeak_changestamp' : 'jl-MCPServer 12/7/2026 16:03'
+	#'squeak_changestamp' : 'jl-MCPServer 12/14/2026 17:35'
 }
 SWAOpenCodeSearch >> listMenu: aMenu [
 	aMenu
 		add: (self oldestFirst ifTrue: ['newest first'] ifFalse: ['oldest first'])
 		target: self
 		selector: #toggleOrder.
+	(selectionIndex > 0 and: [self respondsTo: #openSelectedRecording]) ifTrue: [
+		aMenu add: 'open in XR inspector (voice, hand-offs, sessions)' target: self selector: #openSelectedRecording].
 	Smalltalk platformName = 'Win32' ifTrue: [
 		aMenu add: 'refresh the WSL copy (a few minutes)' target: self selector: #refreshWslCopy].
 	^ aMenu
