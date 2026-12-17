@@ -80,6 +80,7 @@ Class {
 		'CallTallyCounter',
 		'CodeMapWorkingSet',
 		'LastTallyDoit',
+		'LiveRunPane',
 		'MarksDirectory',
 		'SampleTallyDuration',
 		'TopicK',
@@ -379,6 +380,16 @@ SWAPane class >> initialize [
 		'SWA Trace (until stop)'.
 		{self. #openTraceUntilStop}.
 		'Trace the working-set packages until you press Stop, then show the trace' }
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane class >> liveRunPane [
+	"The one pane with a live tally, timing or trace run: the wrappers and the trace lanes are global, a second run would sweep the first one's away."
+	(LiveRunPane notNil and: [LiveRunPane hasLiveRun not]) ifTrue: [LiveRunPane := nil].
+	^ LiveRunPane
 ]
 
 {
@@ -991,6 +1002,14 @@ SWAPane class >> profileXRFrames: aCount packages: aGlobCollection [
 ]
 
 {
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane class >> refreshDataPanels [
+	self allInstancesDo: [:each | each refreshDataPanel].
+]
+
+{
 	#category : #dialogs,
 	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:34'
 }
@@ -1298,6 +1317,16 @@ SWAPane class >> xrMenuProfileThousandFrames: aMenu [
 
 {
 	#category : #'xr menu',
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:05'
+}
+SWAPane class >> xrMenuRecordCodeMapTrace: aMenu [
+	<xrMenu: #(world profile) label: 'Code Map trace (record)' priority: 220>
+	(SWAPaneXRContainer openWith: [self open])
+		ifNotNil: [:container | container paneDo: [:pane | pane recordIntoEmptyTrace]].
+]
+
+{
+	#category : #'xr menu',
 	#'squeak_changestamp' : 'MCPServer 9/21/2026 13:08'
 }
 SWAPane class >> xrMenuTraceHundredFrames: aMenu [
@@ -1373,7 +1402,7 @@ SWAPane class >> xrMenuTraceTenFrames: aMenu [
 
 {
 	#category : #tally,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
 }
 SWAPane >> abandonInvocationTally [
 	"Tear down a live invocation tally WITHOUT collecting or touching the treemap/UI.
@@ -1381,6 +1410,7 @@ SWAPane >> abandonInvocationTally [
 	the wrappers, closes the STOP window, then sweeps ALL strays (layer-aware) as a
 	belt-and-braces guarantee that no instrumentation lingers to corrupt unrelated
 	tools (the Git-tool DNU). Idempotent."
+	self releaseLiveRun.
 	liveTally ifNotNil: [
 		[liveTally uninstall] on: Error do: [:e | "swept below regardless"].
 		liveTally := nil].
@@ -1515,7 +1545,7 @@ SWAPane >> addCallTimingDataset: aSWACoverage name: aName [
 
 {
 	#category : #tally,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:32'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:56'
 }
 SWAPane >> addCallTraceDataset: aSWACoverage name: aName [
 	"Turn a collected TRACE run into a retained, named SWADataset and make it active.
@@ -1528,7 +1558,7 @@ SWAPane >> addCallTraceDataset: aSWACoverage name: aName [
 	INCLUDED. That is the number most likely to invalidate what you are about to
 	conclude, so it goes where the conclusions are drawn."
 	| ds tm selfMetric |
-	tm := self treemap.
+	tm := self codeMapView.
 	ds := tm addDataset: (SWADataset callTraceFrom: aSWACoverage named: aName).
 	tm selectDataset: ds.
 	selfMetric := ds metrics detect: [:m | m id == #selfTime] ifNone: [nil].
@@ -2065,6 +2095,14 @@ SWAPane >> buttonPadding [
 
 {
 	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:56'
+}
+SWAPane >> canRecordTrace [
+	^ self codeMapView notNil and: [self codeMapView rootNode isKindOf: SWACodeRootNode]
+]
+
+{
+	#category : #coverage,
 	#'squeak_changestamp' : 'MCPServer 7/31/2026 16:36'
 }
 SWAPane >> chooseJsonFilePrompt: aPromptString [
@@ -2127,6 +2165,15 @@ SWAPane >> chooseMaskOverlayFor: aBaseDataset [
 }
 SWAPane >> chromeMorphs [
 	^ {headerRow. breadcrumbMorph owner. selectionPathMorph. runInfoMorph. metaInfoMorph}
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> claimLiveRun [
+	LiveRunPane := self.
+	self class refreshDataPanels.
 ]
 
 {
@@ -2422,7 +2469,7 @@ SWAPane >> collapseSource [
 
 {
 	#category : #coverage,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:24'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
 }
 SWAPane >> collectInvocationTally [
 	"Read invocation counts from the live tally, uninstall the wrappers, close the STOP
@@ -2451,6 +2498,7 @@ SWAPane >> collectInvocationTally [
 	| n tm cov timing tracing |
 	liveTally ifNil: [^ self].
 	cov := liveTally.
+	self releaseLiveRun.
 	"ONE ivar holds either flavour of live run, so ask the run itself which harvest
 	it needs: a TIMING run (SWATimingWrapper) must be read with #collectTiming, which
 	also freezes the wall clock and the microsecond maps."
@@ -3421,12 +3469,18 @@ SWAPane >> handChromeTo: aHost [
 
 {
 	#category : #'data flap',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 12:48'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:57'
 }
 SWAPane >> hasDataPanel [
-	"Whether the view offers Data flap contents. Like every other optional control,
-	the flap is gated on the view actually supporting it."
-	^ view notNil and: [(view respondsTo: #supportsGitRange) and: [view supportsGitRange]]
+	^ view notNil and: [(view respondsTo: #hasDataPanel) and: [view hasDataPanel]]
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> hasLiveRun [
+	^ liveTally notNil
 ]
 
 {
@@ -3556,6 +3610,14 @@ SWAPane >> isFlap: aKey showing: aMorphOrNil [
 	^ flapHost
 		ifNil: [aMorphOrNil owner notNil]
 		ifNotNil: [:host | host hasFlap: aKey]
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:56'
+}
+SWAPane >> isRecordingTrace [
+	^ liveTally notNil and: [liveTally isTraceRun]
 ]
 
 {
@@ -5234,6 +5296,22 @@ SWAPane >> rebuildCodeMap [
 ]
 
 {
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> recordIntoEmptyTrace [
+	| now trace |
+	self canRecordTrace ifFalse: [^ self].
+	now := Time utcMicrosecondClock.
+	trace := SWATraceMorph on: (SWATraceNode new name: 'trace'; start: now stop: now; yourself).
+	trace extent: view extent.
+	self structureViews at: #liveTrace put: trace.
+	self setStructureMode: #liveTrace.
+	self openData.
+	self startTraceRecording.
+]
+
+{
 	#category : #actions,
 	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/23/2026 16:38'
 }
@@ -5254,14 +5332,16 @@ SWAPane >> refresh [
 
 {
 	#category : #'data flap',
-	#'squeak_changestamp' : 'MCPServer (MCPServer) 10/22/2026 13:28'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:58'
 }
 SWAPane >> refreshDataPanel [
 	"Reload every combo in the open data row from the view, for when the view changed
 	the values itself."
 	(dataRow isNil or: [dataRow owner isNil]) ifTrue: [^ self].
 	dataRow allMorphsDo: [:m |
-		(m isKindOf: SWAComboFieldMorph) ifTrue: [m refresh]]
+		(m isKindOf: SWAComboFieldMorph) ifTrue: [m refresh].
+		(m isKindOf: UpdatingStringMorph) ifTrue: [m contents: m readFromTarget].
+		(m valueOfProperty: #dataPanelRefresh) ifNotNil: [:selector | self perform: selector with: m]].
 ]
 
 {
@@ -5282,6 +5362,16 @@ SWAPane >> refreshMorphPanel [
 	"Re-measure and repaint the SRMorphPanel showing this pane in XR; no-op elsewhere.
 	See SWAPane class>>refreshMorphPanelFor:."
 	self class refreshMorphPanelFor: self
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> releaseLiveRun [
+	LiveRunPane == self ifFalse: [^ self].
+	LiveRunPane := nil.
+	self class refreshDataPanels.
 ]
 
 {
@@ -6098,7 +6188,7 @@ SWAPane >> spawnFollower [
 
 {
 	#category : #coverage,
-	#'squeak_changestamp' : 'MCPServer 7/21/2026 14:40'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
 }
 SWAPane >> startInvocationTally: aCodeRoot [
 	"Install live invocation-counting wrappers on the shown packages (Ingalls-style,
@@ -6112,19 +6202,21 @@ SWAPane >> startInvocationTally: aCodeRoot [
 	the recurring Git-tool corruption). Starting from a clean slate makes each tally
 	self-contained."
 	liveTally ifNotNil: [^ self collectInvocationTally].
+	self class liveRunPane ifNotNil: [:other | ^ self treemapCoverageStatus: 'Another Code Map has a live run: stop it first'].
 	SWAMethodWrapper uninstallAllStrayWrappers.
 	liveTally := SWACoverage new
 		evictAt: 1000;
 		captureCallTree: true;
 		methodsForPackages: aCodeRoot packageNames.
 	liveTally instrumentTally.
+	self claimLiveRun.
 	self treemapCoverageStatus: 'Tallying ', liveTally methods size printString,
 		' methods -- exercise, then press STOP to collect'
 ]
 
 {
 	#category : #tally,
-	#'squeak_changestamp' : 'MCPServer 7/29/2026 17:23'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
 }
 SWAPane >> startInvocationTiming: aCodeRoot [
 	"Stopwatch twin of #startInvocationTally:: install live TIMING wrappers
@@ -6142,18 +6234,20 @@ SWAPane >> startInvocationTiming: aCodeRoot [
 	prior run's wrappers LAYERS them, and collecting the new layer then restores and
 	strands the old one."
 	liveTally ifNotNil: [^ self collectInvocationTally].
+	self class liveRunPane ifNotNil: [:other | ^ self treemapCoverageStatus: 'Another Code Map has a live run: stop it first'].
 	SWAMethodWrapper uninstallAllStrayWrappers.
 	liveTally := SWACoverage new
 		captureCallTree: true;
 		methodsForPackages: aCodeRoot packageNames.
 	liveTally instrumentTiming.
+	self claimLiveRun.
 	self treemapCoverageStatus: 'Timing ', liveTally methods size printString,
 		' methods -- exercise, then press STOP to collect'
 ]
 
 {
 	#category : #tally,
-	#'squeak_changestamp' : 'MCPServer 8/5/2026 13:08'
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
 }
 SWAPane >> startInvocationTrace: aCodeRoot [
 	"Event-log twin of #startInvocationTiming:: install live SWATraceWrappers on the
@@ -6171,14 +6265,44 @@ SWAPane >> startInvocationTrace: aCodeRoot [
 	wrappers LAYERS them, and collecting the new layer then restores and strands the
 	old one."
 	liveTally ifNotNil: [^ self collectInvocationTally].
+	self class liveRunPane ifNotNil: [:other | ^ self treemapCoverageStatus: 'Another Code Map has a live run: stop it first'].
 	SWAMethodWrapper uninstallAllStrayWrappers.
 	liveTally := SWACoverage new
 		captureCallTree: true;
 		methodsForPackages: aCodeRoot packageNames.
 	liveTally evictAt: 1000.
 	liveTally instrumentTrace.
+	self claimLiveRun.
 	self treemapCoverageStatus: 'Tracing ', liveTally methods size printString,
 		' methods -- exercise, then press STOP to collect'
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> startTraceRecording [
+	"No STOP window: the Data flap's Stop collects."
+	self class liveRunPane ifNotNil: [^ self].
+	self canRecordTrace ifFalse: [^ self].
+	tallyAsDataset := true.
+	self startInvocationTrace: self codeMapView rootNode.
+	self refreshDataPanel.
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:56'
+}
+SWAPane >> stopTraceRecording [
+	| flaps result trace |
+	liveTally ifNil: [^ self].
+	flaps := self flapState.
+	result := self collectInvocationTally.
+	(result isKindOf: SWADataset) ifFalse: [^ self refreshDataPanel].
+	trace := result structures detect: [:each | each key == #trace] ifNone: [^ self refreshDataPanel].
+	self setStructureMode: (self structureKeyFor: result structure: trace).
+	self restoreFlapState: flaps.
 ]
 
 {
@@ -6358,6 +6482,28 @@ SWAPane >> toggleSource [
 	(self isFlap: #source showing: sourceRow)
 		ifTrue: [self collapseSource]
 		ifFalse: [self openSource]
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> toggleTraceRecording [
+	self class liveRunPane
+		ifNil: [self startTraceRecording]
+		ifNotNil: [:pane | pane stopTraceRecording].
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> traceRecordingStatus [
+	self class liveRunPane ifNotNil: [:pane |
+		pane == self ifFalse: [^ 'Recording in another Code Map. Stop collects it there.'].
+		self isRecordingTrace ifFalse: [^ 'A tally or timing run is live; Stop collects it.'].
+		^ 'Recording ', liveTally methods size printString, ' methods. Do the one thing, then Stop.'].
+	^ 'Record a new trace of ', (self codeMapView rootNode packageNames joinSeparatedBy: ', '), '.'
 ]
 
 {
@@ -6611,6 +6757,21 @@ SWAPane >> updateStructureWindowLabel [
 		ifTrue: [self codeMapView ifNil: ['Code Map'] ifNotNil: [:v | v structureLabel]]
 		ifFalse: [self labelForStructureKey: self activeStructureKey].
 	win setLabel: label
+]
+
+{
+	#category : #coverage,
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 17:04'
+}
+SWAPane >> updateTraceRecordButton: aButton [
+	self class liveRunPane
+		ifNil: [
+			aButton label: 'Record'; color: (Color gray: 0.3).
+			aButton setBalloonText: 'Instrument the packages of the Code Map and start a new trace']
+		ifNotNil: [
+			aButton label: 'Stop'; color: (Color r: 0.8 g: 0.1 b: 0.1).
+			aButton setBalloonText: 'Collect the trace as a new dataset and show it in its Code Map'].
+	self padButton: aButton.
 ]
 
 {

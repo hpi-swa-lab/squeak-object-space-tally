@@ -1717,6 +1717,14 @@ SWAView >> handlesMouseWheel: evt [
 ]
 
 {
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:56'
+}
+SWAView >> hasDataPanel [
+	^ self supportsGitRange
+]
+
+{
 	#category : #'range view',
 	#'squeak_changestamp' : 'jl-MCPServer 12/3/2026 12:03'
 }

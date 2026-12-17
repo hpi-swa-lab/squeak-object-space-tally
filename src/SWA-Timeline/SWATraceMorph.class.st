@@ -228,6 +228,38 @@ SWATraceMorph >> countUnder: aNode [
 ]
 
 {
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:58'
+}
+SWATraceMorph >> dataPanelFor: aPane [
+	| row button status |
+	row := Morph new
+		color: Color transparent;
+		layoutPolicy: TableLayout new;
+		listDirection: #leftToRight;
+		wrapDirection: #topToBottom;
+		cellPositioning: #leftCenter;
+		cellInset: 8;
+		hResizing: #spaceFill;
+		vResizing: #shrinkWrap;
+		yourself.
+	button := aPane buttonLabelled: 'Record' action: #toggleTraceRecording.
+	button setProperty: #dataPanelRefresh toValue: #updateTraceRecordButton:.
+	aPane updateTraceRecordButton: button.
+	status := UpdatingStringMorph new
+		target: aPane;
+		getSelector: #traceRecordingStatus;
+		color: Color white;
+		stepTime: 500;
+		yourself.
+	status contents: aPane traceRecordingStatus.
+	row
+		addMorphBack: button;
+		addMorphBack: status.
+	^ row
+]
+
+{
 	#category : #layout,
 	#'squeak_changestamp' : 'MCPServer 8/5/2026 11:28'
 }
@@ -721,6 +753,14 @@ SWATraceMorph >> graphBandsHeight [
 }
 SWATraceMorph >> handlesMouseMove: evt [
 	^ true
+]
+
+{
+	#category : #'data flap',
+	#'squeak_changestamp' : 'jl-MCPServer 12/17/2026 16:57'
+}
+SWATraceMorph >> hasDataPanel [
+	^ navPanel notNil and: [navPanel canRecordTrace]
 ]
 
 {
