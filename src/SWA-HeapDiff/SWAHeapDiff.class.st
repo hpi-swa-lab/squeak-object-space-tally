@@ -482,6 +482,22 @@ SWAHeapDiff >> enrichedSpaceTally [
 ]
 
 {
+	#category : #analysis,
+	#'squeak_changestamp' : 'jl-MCPServer 12/18/2026 10:52'
+}
+SWAHeapDiff >> enrichedTallyWithProgress [
+	| tally |
+	'Heap diff: analyzing...' displayProgressFrom: 0 to: 3 during: [:bar |
+		bar value: 1; value: 'Heap diff: walking new objects...'.
+		tally := self spaceTally.
+		bar value: 2; value: 'Heap diff: grouping closures by code...'.
+		self addProvenanceBranchUnder: tally rootNode.
+		tally rootNode rollUp.
+		bar value: 3].
+	^ tally compact: 0
+]
+
+{
 	#category : #'enrichment-support',
 	#'squeak_changestamp' : 'MCPServer 8/14/2026 13:03'
 }
@@ -575,29 +591,11 @@ SWAHeapDiff >> openEnrichedTreemap [
 ]
 
 {
-	#category : #'space tally',
-	#'squeak_changestamp' : 'MCPServer 8/14/2026 12:57'
+	#category : #analysis,
+	#'squeak_changestamp' : 'jl-MCPServer 12/18/2026 10:52'
 }
 SWAHeapDiff >> openEnrichedTreemapWithProgress [
-	"Like #openEnrichedTreemap, but show a progress bar over the post-snapshot work
-	(it takes a few seconds: the diff-confined walk, the provenance grouping, and
-	building the treemap). Snapshots are already taken by the caller, so this only
-	covers the analysis. Answers the window.
-
-	The confined walk shows its own 'Walking heap...' bar during phase 2; the
-	captions here bracket it so the user sees continuous motion."
-
-	| tally win |
-	'Heap diff: analyzing...' displayProgressFrom: 0 to: 4 during: [:bar |
-		bar value: 1; value: 'Heap diff: walking new objects...'.
-		tally := self spaceTally.
-		bar value: 2; value: 'Heap diff: grouping closures by code...'.
-		self addProvenanceBranchUnder: tally rootNode.
-		tally rootNode rollUp.
-		bar value: 3; value: 'Heap diff: building treemap...'.
-		win := (tally compact: 0) openTreemap.
-		bar value: 4].
-	^ win
+	^ self enrichedTallyWithProgress openTreemap
 ]
 
 {
